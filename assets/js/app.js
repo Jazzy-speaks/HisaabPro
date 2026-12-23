@@ -175,6 +175,13 @@ function Dashboard(){
    &nbsp;<span class="${eq?"balanced":"unbalanced"}">${eq?"✓ Balanced":"✗ Not balanced — opening balances check karen"}</span></p></div>
   <div class="panel"><h2>Quick Entry</h2><p class="muted">One tap = balanced double entry, sahi journal mein khud chali jayegi. Amount poocha jayega.</p>
    <div class="quick">${Object.keys(QUICK).map(k=>`<button onclick="quick('${k}')">${k}</button>`).join("")}</div></div>
+  <div class="panel"><h2>HisaabPro — Complete Accounting System</h2>
+   <div class="feature-grid">
+    <div><h3>7 Journals</h3><p class="muted">Special: Cash, Purchase, Sales, Purchase Return, Sales Return, Petty Cash. General: Opening, Closing, Residual, Adjusting, Rectification, Transfer.</p></div>
+    <div><h3>3 Ledgers</h3><p class="muted">Sales Ledger, Purchase Ledger aur General Ledger — textbook Dr/Cr tables, running balance ke saath.</p></div>
+    <div><h3>Har Entry</h3><p class="muted">58 ready entry templates + manual compound entry. Unbalanced entry save hi nahi hoti.</p></div>
+    <div><h3>Books &amp; Reports</h3><p class="muted">Triple-column Cash Book, Petty Cash Book, Trial Balance, Receivables, Payables, Inventory, Income Statement, Balance Sheet.</p></div>
+   </div></div>
   <div class="panel"><h2>Recent Entries</h2>${generalTable([...S.entries].slice(-8).reverse())}</div>`;
 }
 

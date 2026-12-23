@@ -63,3 +63,9 @@ input,select,textarea{width:100%;padding:8px;border:1px solid var(--line);border
 .drcr{display:flex;justify-content:space-between;font-weight:700;padding:0 6px}
 .inline-editor{border:2px solid var(--green)}
 @media print{.mini,.addrow{display:none!important}}
+.feature-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}
+.feature-grid>div{background:#f7fafc;border:1px solid var(--line);border-radius:10px;padding:12px}
+.feature-grid h3{margin:0 0 6px}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid rgba(14,159,110,.35);outline-offset:1px}
+.nav{scrollbar-width:thin}
+@media(max-width:640px){.nav{flex-wrap:nowrap;overflow-x:auto}.nav button{white-space:nowrap}.topbar{padding:12px}.wrap{padding:0 10px 24px}.panel{padding:14px}}
