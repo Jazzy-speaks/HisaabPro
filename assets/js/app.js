@@ -8,14 +8,15 @@ const DEBIT_NORMAL=["Asset","Expense"];
 
 /* Journal taxonomy: 6 special + 3 general */
 const SPECIAL_JOURNALS=["Cash Journal","Purchase Journal","Sales Journal","Purchase Return Journal","Sales Return Journal","Petty Cash Journal"];
-const GENERAL_JOURNALS=["Opening Entries","Closing Entries","Residual Entries"];
+const GENERAL_JOURNALS=["Opening Entries","Closing Entries","Adjusting Entries","Rectification Entries","Transfer Entries","Residual Entries"];
 const ALL_JOURNALS=[...SPECIAL_JOURNALS,...GENERAL_JOURNALS];
 /* migrate old type names */
 const TYPE_MAP={"General Journal":"Residual Entries","Sales Journal":"Sales Journal","Purchases Journal":"Purchase Journal",
  "Sales Returns Journal":"Sales Return Journal","Purchase Returns Journal":"Purchase Return Journal",
  "Cash Receipts Journal":"Cash Journal","Cash Payments Journal":"Cash Journal","Bank Journal":"Cash Journal",
  "Petty Cash Journal":"Petty Cash Journal","Opening Journal":"Opening Entries","Closing Journal":"Closing Entries",
- "Adjustment Journal":"Residual Entries"};
+ "Adjustment Journal":"Adjusting Entries","Adjusting Journal":"Adjusting Entries",
+ "Rectification Journal":"Rectification Entries","Transfer Journal":"Transfer Entries"};
 
 const DEFAULT_ACCOUNTS=[
  ["Cash","Asset","general"],["Petty Cash","Asset","general"],["Bank","Asset","general"],
@@ -26,7 +27,17 @@ const DEFAULT_ACCOUNTS=[
  ["Sales","Income","general"],["Sales Returns","Income","general"],["Discount Received","Income","general"],["Other Income","Income","general"],
  ["Purchases","Expense","general"],["Purchase Returns","Expense","general"],["Discount Allowed","Expense","general"],
  ["Rent Expense","Expense","general"],["Salaries Expense","Expense","general"],["Utilities Expense","Expense","general"],
- ["Stationery Expense","Expense","general"],["Conveyance Expense","Expense","general"],["Miscellaneous Expense","Expense","general"]
+ ["Stationery Expense","Expense","general"],["Conveyance Expense","Expense","general"],["Miscellaneous Expense","Expense","general"],
+ ["Accumulated Depreciation","Asset","general"],["Depreciation Expense","Expense","general"],
+ ["Bad Debts Expense","Expense","general"],["Provision for Doubtful Debts","Liability","general"],
+ ["Interest Expense","Expense","general"],["Interest Income","Income","general"],
+ ["Bank Charges Expense","Expense","general"],["Accrued Income","Asset","general"],
+ ["Income Received in Advance","Liability","general"],["Advertisement Expense","Expense","general"],
+ ["Loss by Fire / Theft","Expense","general"],["Inventory Adjustment","Expense","general"],
+ ["Cheques in Hand","Asset","general"],["Machinery","Asset","general"],["Motor Vehicle","Asset","general"],
+ ["Building","Asset","general"],["Furniture & Fixtures","Asset","general"],["Computer Equipment","Asset","general"],
+ ["Insurance Expense","Expense","general"],["Telephone Expense","Expense","general"],["Transport Expense","Expense","general"],
+ ["Commission Income","Income","general"],["Commission Expense","Expense","general"],["Service Income","Income","general"]
 ].map((a,i)=>({id:"a"+(i+1),name:a[0],type:a[1],ledger:a[2],opening:0}));
 
 function freshState(){return{accounts:JSON.parse(JSON.stringify(DEFAULT_ACCOUNTS)),entries:[],inventory:[],seq:1};}
@@ -34,7 +45,7 @@ function normalize(d){
   if(!d||!Array.isArray(d.accounts)||!Array.isArray(d.entries))return freshState();
   d.inventory=Array.isArray(d.inventory)?d.inventory:[];d.seq=d.seq||(d.entries.length+1);
   d.accounts.forEach(a=>{if(!a.ledger)a.ledger=/receivable/i.test(a.name)?"sales":/payable/i.test(a.name)&&!/loan/i.test(a.name)?"purchase":"general";a.opening=+a.opening||0;});
-  if(!d.accounts.some(a=>a.name==="Petty Cash"))d.accounts.splice(1,0,{id:"a"+Date.now(),name:"Petty Cash",type:"Asset",ledger:"general",opening:0});
+  DEFAULT_ACCOUNTS.forEach(da=>{if(!d.accounts.some(a=>a.name===da.name))d.accounts.push({...da,id:"a"+da.name.replace(/[^A-Za-z0-9]/g,"")});});
   d.entries.forEach(e=>{e.type=TYPE_MAP[e.type]||(ALL_JOURNALS.includes(e.type)?e.type:"Residual Entries");
     e.lines=(e.lines||[]).map(l=>({account:l.account,debit:+l.debit||0,credit:+l.credit||0}));});
   return d;
@@ -88,7 +99,8 @@ function trialTotals(state){
   state.accounts.forEach(a=>{const diff=b[a.id].dr-b[a.id].cr;if(diff>0)dr+=diff;else cr+=-diff;});
   return{dr,cr,balanced:Math.abs(dr-cr)<0.005};
 }
-if(typeof module!=="undefined"&&module.exports){module.exports={validateEntry,computeBalances,trialTotals,normalize,freshState,ALL_JOURNALS,SPECIAL_JOURNALS,GENERAL_JOURNALS};}
+if(typeof module!=="undefined"&&module.exports){module.exports={validateEntry,computeBalances,trialTotals,normalize,freshState,ALL_JOURNALS,SPECIAL_JOURNALS,GENERAL_JOURNALS,
+  get TEMPLATES(){return TEMPLATES;},get tplLines(){return tplLines;}};}
 
 const balances=()=>computeBalances(S);
 const netBal=a=>netOf(a,balances());
@@ -101,13 +113,23 @@ function addEntry(date,type,narration,lines,party){
   S.seq++;save();return true;
 }
 function delEntry(id){if(confirm("Ye entry delete kar dein? Ledger aur Trial Balance khud update ho jayenge.")){S.entries=S.entries.filter(e=>e.id!==id);save();render();}}
+let editingId=null;
+function editEntry(id){
+  const e=S.entries.find(x=>x.id===id);if(!e)return;
+  editingId=id;tab="New Entry";
+  manual={date:e.date,type:e.type,party:e.party||"",narration:e.narration||"",
+    lines:e.lines.map(l=>({account:l.account,debit:l.debit||"",credit:l.credit||""}))};
+  render();window.scrollTo(0,0);
+}
 
 /* ---------- navigation ---------- */
 let tab="Dashboard",journalTab="Cash Journal",ledgerTab="general",ledgerAccount="";
-const TABS=["Dashboard","Journals","Cash Book","Ledgers","Trial Balance","Chart of Accounts","Receivables & Payables","Inventory","Reports"];
+const TABS=["Dashboard","New Entry","All Entries","Journals","Cash Book","Ledgers","Trial Balance","Chart of Accounts","Receivables & Payables","Inventory","Reports"];
 function render(){
   $("#nav").innerHTML=TABS.map(t=>`<button class="${t===tab?"active":""}" onclick="tab='${t}';render()">${t}</button>`).join("");
-  ({Dashboard,Journals,CashBook,Ledgers,TrialBalance,Chart,RecPay,Inventory,Reports})[tab.replace(/[^A-Za-z]/g,"")]();
+  ({"Dashboard":Dashboard,"New Entry":NewEntry,"All Entries":AllEntries,"Journals":Journals,"Cash Book":CashBook,
+    "Ledgers":Ledgers,"Trial Balance":TrialBalance,"Chart of Accounts":Chart,
+    "Receivables & Payables":RecPay,"Inventory":Inventory,"Reports":Reports})[tab]();
 }
 const table=(heads,rows)=>`<div class="table-wrap"><table><tr>${heads.map(h=>`<th${h.startsWith("~")?' class="num"':""}>${h.replace("~","")}</th>`).join("")}</tr>${rows}</table></div>`;
 
@@ -216,7 +238,7 @@ function autoClosing(){
   if(Math.abs(profit)>=0.005)lines.push(profit>0?{account:cap.id,debit:0,credit:profit}:{account:cap.id,debit:-profit,credit:0});
   if(addEntry(today(),"Closing Entries","Closing entries: profit/loss transferred to Capital",lines))Journals();
 }
-function delBtn(e){return `<button class="btn danger" onclick="delEntry('${e.id}')">Delete</button>`;}
+function delBtn(e){return `<button class="btn alt" onclick="editEntry('${e.id}')">Edit</button><button class="btn danger" onclick="delEntry('${e.id}')">Delete</button>`;}
 function journalTable(type){
   const list=entriesOf(type);
   if(!list.length)return `<p class="muted">Is journal mein abhi koi entry nahi. Upar se pehli entry dalen ya Dashboard ki Quick Entry use karen.</p>`;
@@ -349,10 +371,11 @@ function downloadCSV(){
 function Chart(){
   const b=balances();
   const rows=S.accounts.map(a=>`<tr><td>${esc(a.name)}</td><td>${a.type}</td><td>${LEDGERS[a.ledger||"general"].split(" (")[0]}</td>
-    <td class="num">${a.opening?fmt(a.opening):"—"}</td><td class="num">${fmt(Math.abs(b[a.id].dr-b[a.id].cr))} ${b[a.id].dr>=b[a.id].cr?"Dr":"Cr"}</td></tr>`).join("");
+    <td class="num">${a.opening?fmt(a.opening):"—"}</td><td class="num">${fmt(Math.abs(b[a.id].dr-b[a.id].cr))} ${b[a.id].dr>=b[a.id].cr?"Dr":"Cr"}</td>
+    <td><button class="btn alt" onclick="editAccount('${a.id}')">Edit</button><button class="btn danger" onclick="delAccount('${a.id}')">Delete</button></td></tr>`).join("");
   $("#app").innerHTML=`<div class="panel"><h2>Chart of Accounts</h2>
    <p class="muted">Assets, Liabilities, Capital, Income, Expenses. Customer ke liye ledger = Sales, supplier ke liye = Purchase select karen. Opening balances ka total Debit = Credit hona chahiye, warna Trial Balance balanced nahi hoga.</p>
-   ${table(["Account","Type","Ledger","~Opening","~Balance"],rows)}</div>
+   ${table(["Account","Type","Ledger","~Opening","~Balance",""],rows)}</div>
   <div class="panel"><h2>Naya Account Add Karen</h2>
    <div class="grid">
     <label>Account Name<input id="aname" placeholder="e.g. Ahmed Traders"></label>
@@ -361,6 +384,18 @@ function Chart(){
     <label>Opening Balance (Rs.)<input type="number" id="aopen" min="0" step="any" value="0"></label>
    </div>
    <button class="btn" onclick="addAccount()">Add Account</button></div>`;
+}
+function editAccount(id){
+  const a=acc(id);if(!a)return;
+  const name=prompt("Account ka naam:",a.name);if(!name||!name.trim())return;
+  if(S.accounts.some(x=>x.id!==id&&x.name.toLowerCase()===name.trim().toLowerCase())){alert("Ye naam pehle se maujood hai.");return;}
+  const opening=parseFloat(prompt("Opening balance (Rs.):",a.opening));
+  if(isNaN(opening)||opening<0){alert("Opening balance sahi dalen.");return;}
+  a.name=name.trim();a.opening=opening;save();Chart();
+}
+function delAccount(id){
+  if(S.entries.some(e=>e.lines.some(l=>l.account===id))){alert("Is account mein entries hain — pehle wo entries delete/edit karen, phir account delete hoga.");return;}
+  if(confirm("Ye account delete kar dein?")){S.accounts=S.accounts.filter(a=>a.id!==id);save();Chart();}
 }
 function addAccount(){
   const name=$("#aname").value.trim(),opening=+($("#aopen").value||0);
@@ -397,7 +432,8 @@ function Inventory(){
     <label>Item Name<input id="iname" placeholder="e.g. Rice 25kg bag"></label>
     <label>Quantity<input type="number" id="iqty" min="0" step="any"></label>
     <label>Unit Cost (Rs.)<input type="number" id="icost" min="0" step="any"></label></div>
-   <button class="btn" onclick="addItem()">Add Item</button></div>`;
+   <button class="btn" onclick="addItem()">Add Item</button>
+   <p class="muted">Stock ki accounting adjustment (closing stock, shortage, increase) ke liye <b>New Entry</b> tab mein Inventory templates hain.</p></div>`;
 }
 function addItem(){
   const name=$("#iname").value.trim(),qty=+($("#iqty").value||0),cost=+($("#icost").value||0);
@@ -413,12 +449,41 @@ function stock(x,dir){
 function delItem(x){if(confirm("Ye item delete kar dein?")){S.inventory.splice(x,1);save();Inventory();}}
 
 /* ---------- Reports ---------- */
+let rFrom="",rTo="";
+function rangeNet(a,from,to){
+  let dr=0,cr=0;
+  if(!from&&a.opening){(DEBIT_NORMAL.includes(a.type)||a.name==="Drawings")?dr+=+a.opening:cr+=+a.opening;}
+  S.entries.filter(e=>(!from||e.date>=from)&&(!to||e.date<=to))
+    .forEach(e=>e.lines.filter(l=>l.account===a.id).forEach(l=>{dr+=+l.debit||0;cr+=+l.credit||0;}));
+  return (DEBIT_NORMAL.includes(a.type)||a.name==="Drawings")?dr-cr:cr-dr;
+}
 function Reports(){
   const inc=S.accounts.filter(a=>a.type==="Income"),exp=S.accounts.filter(a=>a.type==="Expense");
-  const ti=inc.reduce((s,a)=>s+netBal(a),0),te=exp.reduce((s,a)=>s+netBal(a),0),profit=ti-te;
-  const assets=totalByType("Asset"),liab=totalByType("Liability"),cap=totalByType("Capital");
-  const line=(a)=>`<tr><td>${esc(a.name)}</td><td class="num">${fmt(netBal(a))}</td></tr>`;
+  const ti=inc.reduce((s,a)=>s+rangeNet(a,rFrom,rTo),0),te=exp.reduce((s,a)=>s+rangeNet(a,rFrom,rTo),0),profit=ti-te;
+  const asOf=t=>S.accounts.filter(a=>a.type===t).reduce((s,a)=>s+rangeNet(a,"",rTo),0);
+  const assets=asOf("Asset"),liab=asOf("Liability"),cap=asOf("Capital");
+  const bsProfit=inc.concat(exp).reduce((s,a)=>s+(a.type==="Income"?rangeNet(a,"",rTo):-rangeNet(a,"",rTo)),0);
+  const line=(a)=>`<tr><td>${esc(a.name)}</td><td class="num">${fmt(rangeNet(a,rFrom,rTo))}</td></tr>`;
   $("#app").innerHTML=`
+  <div class="panel"><h2>Date Range Reports</h2>
+   <div class="grid">
+    <label>Date From<input type="date" id="rfrom" value="${rFrom}"></label>
+    <label>Date To<input type="date" id="rto" value="${rTo}"></label>
+   </div>
+   <button class="btn" onclick="rFrom=$('#rfrom').value;rTo=$('#rto').value;Reports()">Apply</button>
+   <button class="btn alt" onclick="rFrom=rTo='';Reports()">Clear (All Time)</button>
+   <button class="btn alt" onclick="window.print()">Print / Save PDF</button>
+   <p class="muted">Income Statement selected period ka hai; Balance Sheet "Date To" tak ki hai.</p>
+   <h3>CSV Export — Sab Books</h3>
+   <div class="quick">
+    <button onclick="csvExport('entries')">All Entries / Journals</button>
+    <button onclick="csvExport('ledger')">Ledgers</button>
+    <button onclick="csvExport('trial')">Trial Balance</button>
+    <button onclick="csvExport('cashbook')">Cash Book</button>
+    <button onclick="csvExport('accounts')">Chart of Accounts</button>
+    <button onclick="csvExport('recpay')">Receivables & Payables</button>
+    <button onclick="csvExport('inventory')">Inventory</button>
+   </div></div>
   <div class="panel"><h2>Income Statement</h2>
    <h3>Income</h3>${table(["Account","~Amount"],inc.map(line).join("")+`<tr class="total"><td>Total Income</td><td class="num">${fmt(ti)}</td></tr>`)}
    <h3>Expenses</h3>${table(["Account","~Amount"],exp.map(line).join("")+`<tr class="total"><td>Total Expenses</td><td class="num">${fmt(te)}</td></tr>`)}
@@ -428,11 +493,259 @@ function Reports(){
     <tr><td><b>Assets</b></td><td class="num">${fmt(assets)}</td></tr>
     <tr><td><b>Liabilities</b></td><td class="num">${fmt(liab)}</td></tr>
     <tr><td><b>Capital</b></td><td class="num">${fmt(cap)}</td></tr>
-    <tr><td><b>Add: Profit / (Loss)</b></td><td class="num">${fmt(profit)}</td></tr>
-    <tr class="total"><td>Liabilities + Capital + Profit</td><td class="num">${fmt(liab+cap+profit)}</td></tr>`)}
-   <p class="${Math.abs(assets-(liab+cap+profit))<0.01?"balanced":"unbalanced"}">${Math.abs(assets-(liab+cap+profit))<0.01?"✓ Balance Sheet balanced hai":"✗ Balanced nahi — opening balances check karen"}</p>
+    <tr><td><b>Add: Profit / (Loss)</b></td><td class="num">${fmt(bsProfit)}</td></tr>
+    <tr class="total"><td>Liabilities + Capital + Profit</td><td class="num">${fmt(liab+cap+bsProfit)}</td></tr>`)}
+   <p class="${Math.abs(assets-(liab+cap+bsProfit))<0.01?"balanced":"unbalanced"}">${Math.abs(assets-(liab+cap+bsProfit))<0.01?"✓ Balance Sheet balanced hai":"✗ Balanced nahi — opening balances check karen"}</p>
    <button class="btn alt" onclick="window.print()">Print / Save PDF</button></div>`;
 }
+
+
+/* ---------- Entry templates: har tareekay ki entry ---------- */
+/* line spec: [account, debit, credit]; account tokens: PAY (Cash/Bank/Petty select),
+   PARTY (Account A select), PARTYB (Account B select), warna account ka naam.
+   A = main amount, B = second amount (discount/interest waghera). */
+const T=(id,cat,name,journal,narration,lines,opt)=>({id,cat,name,journal,narration,lines,...(opt||{})});
+const TEMPLATES=[
+ T("cap-cash","Capital & Drawings","Capital Introduced — Cash","Opening Entries","Capital introduced in cash",A=>[["Cash",A,0],["Capital",0,A]]),
+ T("cap-bank","Capital & Drawings","Capital Introduced — Bank","Opening Entries","Capital introduced in bank",A=>[["Bank",A,0],["Capital",0,A]]),
+ T("cap-asset","Capital & Drawings","Capital Introduced — Asset/Goods","Opening Entries","Asset/goods brought in as capital",A=>[["PARTY",A,0],["Capital",0,A]],{party:"Asset account (e.g. Furniture, Inventory)"}),
+ T("draw-cash","Capital & Drawings","Drawings — Cash/Bank","Residual Entries","Owner drawings",A=>[["Drawings",A,0],["PAY",0,A]],{pay:1}),
+ T("draw-goods","Capital & Drawings","Drawings — Goods","Residual Entries","Goods withdrawn by owner for personal use",A=>[["Drawings",A,0],["Purchases",0,A]]),
+ T("cash-sales","Sales & Purchases","Cash Sales","Sales Journal","Goods sold for cash",A=>[["Cash",A,0],["Sales",0,A]]),
+ T("bank-sales","Sales & Purchases","Sales via Bank/Cheque","Sales Journal","Goods sold, payment received in bank",A=>[["Bank",A,0],["Sales",0,A]]),
+ T("credit-sales","Sales & Purchases","Credit Sales","Sales Journal","Goods sold on credit",A=>[["PARTY",A,0],["Sales",0,A]],{party:"Customer account",partyDefault:"Accounts Receivable"}),
+ T("cash-purch","Sales & Purchases","Cash Purchases","Purchase Journal","Goods purchased for cash",A=>[["Purchases",A,0],["Cash",0,A]]),
+ T("bank-purch","Sales & Purchases","Purchases via Bank/Cheque","Purchase Journal","Goods purchased, paid by bank",A=>[["Purchases",A,0],["Bank",0,A]]),
+ T("credit-purch","Sales & Purchases","Credit Purchases","Purchase Journal","Goods purchased on credit",A=>[["Purchases",A,0],["PARTY",0,A]],{party:"Supplier account",partyDefault:"Accounts Payable"}),
+ T("sales-ret-cash","Returns","Sales Return — Cash Refund","Sales Return Journal","Goods returned by customer, cash refunded",A=>[["Sales Returns",A,0],["Cash",0,A]]),
+ T("sales-ret-credit","Returns","Sales Return — Credit","Sales Return Journal","Goods returned by customer on credit",A=>[["Sales Returns",A,0],["PARTY",0,A]],{party:"Customer account",partyDefault:"Accounts Receivable"}),
+ T("purch-ret-cash","Returns","Purchase Return — Cash Back","Purchase Return Journal","Goods returned to supplier, cash received",A=>[["Cash",A,0],["Purchase Returns",0,A]]),
+ T("purch-ret-credit","Returns","Purchase Return — Credit","Purchase Return Journal","Goods returned to supplier on credit",A=>[["PARTY",A,0],["Purchase Returns",0,A]],{party:"Supplier account",partyDefault:"Accounts Payable"}),
+ T("recv-cust","Receipts & Payments","Received from Customer (with Discount Allowed)","Cash Journal","Received from customer, discount allowed",(A,B)=>[["PAY",A-B,0],["Discount Allowed",B,0],["PARTY",0,A]],{pay:1,second:"Discount Allowed (Rs.)",party:"Customer account",partyDefault:"Accounts Receivable"}),
+ T("pay-supp","Receipts & Payments","Paid to Supplier (with Discount Received)","Cash Journal","Paid to supplier, discount received",(A,B)=>[["PARTY",A,0],["PAY",0,A-B],["Discount Received",0,B]],{pay:1,second:"Discount Received (Rs.)",party:"Supplier account",partyDefault:"Accounts Payable"}),
+ T("cheque-recv","Receipts & Payments","Cheque Received from Customer","Cash Journal","Cheque received and deposited in bank",A=>[["Bank",A,0],["PARTY",0,A]],{party:"Customer account",partyDefault:"Accounts Receivable"}),
+ T("cheque-issued","Receipts & Payments","Cheque Issued to Supplier/Expense","Cash Journal","Cheque issued",A=>[["PARTY",A,0],["Bank",0,A]],{party:"Supplier / expense account",partyDefault:"Accounts Payable"}),
+ T("cheque-dishonour","Receipts & Payments","Cheque Dishonoured","Residual Entries","Customer cheque dishonoured by bank",A=>[["PARTY",A,0],["Bank",0,A]],{party:"Customer account",partyDefault:"Accounts Receivable"}),
+ T("contra-deposit","Contra & Bank","Contra — Cash Deposited in Bank","Cash Journal","Cash deposited in bank",A=>[["Bank",A,0],["Cash",0,A]]),
+ T("contra-withdraw","Contra & Bank","Contra — Cash Withdrawn from Bank","Cash Journal","Cash withdrawn from bank for office use",A=>[["Cash",A,0],["Bank",0,A]]),
+ T("bank-charges","Contra & Bank","Bank Charges","Cash Journal","Bank charges debited by bank",A=>[["Bank Charges Expense",A,0],["Bank",0,A]]),
+ T("bank-interest","Contra & Bank","Bank Interest Received","Cash Journal","Interest credited by bank",A=>[["Bank",A,0],["Interest Income",0,A]]),
+ T("loan-recv","Loans & Interest","Loan Received","Residual Entries","Loan received",A=>[["PAY",A,0],["Loan Payable",0,A]],{pay:1}),
+ T("loan-repay","Loans & Interest","Loan Repaid (with Interest)","Cash Journal","Loan repaid with interest",(A,B)=>[["Loan Payable",A,0],["Interest Expense",B,0],["PAY",0,A+B]],{pay:1,second:"Interest paid (Rs.)"}),
+ T("loan-interest-paid","Loans & Interest","Loan Interest Paid","Cash Journal","Interest on loan paid",A=>[["Interest Expense",A,0],["PAY",0,A]],{pay:1}),
+ T("loan-interest-accrued","Loans & Interest","Loan Interest Accrued (Outstanding)","Adjusting Entries","Interest on loan accrued but not paid",A=>[["Interest Expense",A,0],["Accrued Expenses",0,A]]),
+ T("salary-paid","Expenses","Salary Paid","Cash Journal","Salaries paid",A=>[["Salaries Expense",A,0],["PAY",0,A]],{pay:1}),
+ T("rent-paid","Expenses","Rent Paid","Cash Journal","Rent paid",A=>[["Rent Expense",A,0],["PAY",0,A]],{pay:1}),
+ T("utilities-paid","Expenses","Utilities Paid (Bijli/Gas/Pani)","Cash Journal","Utilities paid",A=>[["Utilities Expense",A,0],["PAY",0,A]],{pay:1}),
+ T("expense-paid","Expenses","Any Expense Paid","Cash Journal","Expense paid",A=>[["PARTY",A,0],["PAY",0,A]],{pay:1,party:"Expense account",partyDefault:"Miscellaneous Expense"}),
+ T("expense-credit","Expenses","Expense on Credit (Payable)","Residual Entries","Expense incurred on credit",A=>[["PARTY",A,0],["Accounts Payable",0,A]],{party:"Expense account",partyDefault:"Miscellaneous Expense"}),
+ T("income-recv","Income","Income Received (Commission/Service)","Cash Journal","Income received",A=>[["PAY",A,0],["PARTY",0,A]],{pay:1,party:"Income account",partyDefault:"Other Income"}),
+ T("depreciation","Adjustments","Depreciation Charged","Adjusting Entries","Depreciation charged on asset",A=>[["Depreciation Expense",A,0],["Accumulated Depreciation",0,A]]),
+ T("accrued-expense","Adjustments","Accrued / Outstanding Expense","Adjusting Entries","Expense accrued but not yet paid",A=>[["PARTY",A,0],["Accrued Expenses",0,A]],{party:"Expense account",partyDefault:"Salaries Expense"}),
+ T("prepaid","Adjustments","Prepaid Expense (Advance Paid)","Adjusting Entries","Expense paid in advance",A=>[["Prepaid Expenses",A,0],["PARTY",0,A]],{party:"Expense account",partyDefault:"Rent Expense"}),
+ T("prepaid-used","Adjustments","Prepaid Expense Expired/Used","Adjusting Entries","Prepaid expense now consumed",A=>[["PARTY",A,0],["Prepaid Expenses",0,A]],{party:"Expense account",partyDefault:"Rent Expense"}),
+ T("accrued-income","Adjustments","Accrued Income (Earned, Not Received)","Adjusting Entries","Income earned but not received",A=>[["Accrued Income",A,0],["PARTY",0,A]],{party:"Income account",partyDefault:"Commission Income"}),
+ T("income-advance","Adjustments","Income Received in Advance","Adjusting Entries","Income received in advance",A=>[["PAY",A,0],["Income Received in Advance",0,A]],{pay:1}),
+ T("income-advance-earned","Adjustments","Advance Income Now Earned","Adjusting Entries","Advance income now earned",A=>[["Income Received in Advance",A,0],["PARTY",0,A]],{party:"Income account",partyDefault:"Service Income"}),
+ T("bad-debts","Bad Debts & Provision","Bad Debts Written Off","Adjusting Entries","Bad debts written off",A=>[["Bad Debts Expense",A,0],["PARTY",0,A]],{party:"Customer account",partyDefault:"Accounts Receivable"}),
+ T("bad-debts-recovered","Bad Debts & Provision","Bad Debts Recovered","Cash Journal","Bad debts recovered",A=>[["PAY",A,0],["Bad Debts Expense",0,A]],{pay:1}),
+ T("provision-create","Bad Debts & Provision","Provision for Doubtful Debts Created/Increased","Adjusting Entries","Provision for doubtful debts created",A=>[["Bad Debts Expense",A,0],["Provision for Doubtful Debts",0,A]]),
+ T("provision-reduce","Bad Debts & Provision","Provision Reduced (Excess Written Back)","Adjusting Entries","Excess provision written back",A=>[["Provision for Doubtful Debts",A,0],["Bad Debts Expense",0,A]]),
+ T("asset-buy-cash","Assets","Asset Purchased — Cash/Bank","Residual Entries","Asset purchased",A=>[["PARTY",A,0],["PAY",0,A]],{pay:1,party:"Asset account",partyDefault:"Furniture & Equipment"}),
+ T("asset-buy-credit","Assets","Asset Purchased — Credit","Residual Entries","Asset purchased on credit",A=>[["PARTY",A,0],["Accounts Payable",0,A]],{party:"Asset account",partyDefault:"Machinery"}),
+ T("asset-sell","Assets","Asset Sold","Residual Entries","Asset sold",A=>[["PAY",A,0],["PARTY",0,A]],{pay:1,party:"Asset account",partyDefault:"Furniture & Equipment"}),
+ T("closing-stock","Inventory","Closing Stock Adjustment","Adjusting Entries","Closing stock brought into books",A=>[["Inventory / Stock",A,0],["Purchases",0,A]]),
+ T("opening-stock","Inventory","Opening Stock Adjustment","Opening Entries","Opening stock",A=>[["Purchases",A,0],["Inventory / Stock",0,A]]),
+ T("stock-increase","Inventory","Inventory Increase (Adjustment)","Adjusting Entries","Inventory adjustment — stock increased",A=>[["Inventory / Stock",A,0],["Inventory Adjustment",0,A]]),
+ T("stock-decrease","Inventory","Inventory Decrease / Shortage","Adjusting Entries","Inventory shortage written off",A=>[["Inventory Adjustment",A,0],["Inventory / Stock",0,A]]),
+ T("goods-free","Inventory","Goods Given as Free Samples/Advertisement","Residual Entries","Goods distributed as free samples",A=>[["Advertisement Expense",A,0],["Purchases",0,A]]),
+ T("goods-lost","Inventory","Goods Lost by Fire/Theft","Residual Entries","Goods lost by fire/theft",A=>[["Loss by Fire / Theft",A,0],["Purchases",0,A]]),
+ T("transfer","Transfer & Rectification","Transfer Entry (Account A → Account B)","Transfer Entries","Amount transferred between accounts",A=>[["PARTY",A,0],["PARTYB",0,A]],{party:"Debit account (A)",partyB:"Credit account (B)"}),
+ T("rectification","Transfer & Rectification","Rectification Entry (Ghalti ki Islah)","Rectification Entries","Rectification of error",A=>[["PARTY",A,0],["PARTYB",0,A]],{party:"Debit account (sahi)",partyB:"Credit account (ghalat)"}),
+ T("adjusting-generic","Transfer & Rectification","Adjusting Entry (Any)","Adjusting Entries","Adjusting entry",A=>[["PARTY",A,0],["PARTYB",0,A]],{party:"Debit account",partyB:"Credit account"}),
+ T("opening-generic","Opening & Closing","Opening Entry (Any Balance)","Opening Entries","Opening balance",A=>[["PARTY",A,0],["PARTYB",0,A]],{party:"Debit account",partyB:"Credit account (e.g. Capital)"})
+];
+let tplId="credit-sales";
+function tplLines(tpl,A,B,payName,partyId,partyBId){
+  return tpl.lines(A,B).filter(l=>l[1]>0||l[2]>0).map(l=>{
+    let id;
+    if(l[0]==="PAY")id=accByName(payName)?.id;
+    else if(l[0]==="PARTY")id=partyId;
+    else if(l[0]==="PARTYB")id=partyBId;
+    else id=accByName(l[0])?.id;
+    return {account:id,debit:+l[1]||0,credit:+l[2]||0};
+  });
+}
+const accOptions=(sel)=>S.accounts.map(a=>`<option value="${a.id}"${a.id===sel?" selected":""}>${esc(a.name)} (${a.type})</option>`).join("");
+
+/* ---------- New Entry: templates + compound manual ---------- */
+let manual={date:today(),type:"Residual Entries",party:"",narration:"",lines:[{account:"",debit:"",credit:""},{account:"",debit:"",credit:""}]};
+function NewEntry(){
+  const cats=[...new Set(TEMPLATES.map(t=>t.cat))];
+  const tpl=TEMPLATES.find(t=>t.id===tplId)||TEMPLATES[0];
+  const partySel=accByName(tpl.partyDefault||"")?.id||S.accounts[0].id;
+  $("#app").innerHTML=`
+  <div class="panel"><h2>Entry Template — Har Tareekay Ki Entry</h2>
+   <p class="muted">Template select karen, amount dalen — balanced double entry khud ban jayegi. Compound entry (2 se zyada lines) ke liye neeche Manual Compound Entry hai.</p>
+   <div class="grid">
+    <label>Template<select id="tplSel" onchange="tplId=this.value;NewEntry()">
+     ${cats.map(c=>`<optgroup label="${c}">${TEMPLATES.filter(t=>t.cat===c).map(t=>`<option value="${t.id}"${t.id===tplId?" selected":""}>${t.name}</option>`).join("")}</optgroup>`).join("")}
+    </select></label>
+    <label>Date<input type="date" id="tplDate" value="${today()}"></label>
+    <label>Amount (Rs.)<input type="number" id="tplAmt" min="0" step="any" oninput="tplPreview()"></label>
+    ${tpl.second?`<label>${tpl.second}<input type="number" id="tplAmt2" min="0" step="any" value="0" oninput="tplPreview()"></label>`:""}
+    ${tpl.pay?`<label>Payment / Receipt Via<select id="tplPay" onchange="tplPreview()"><option>Cash</option><option>Bank</option><option>Petty Cash</option></select></label>`:""}
+    ${tpl.party?`<label>${tpl.party}<select id="tplParty" onchange="tplPreview()">${accOptions(partySel)}</select></label>`:""}
+    ${tpl.partyB?`<label>${tpl.partyB}<select id="tplPartyB" onchange="tplPreview()">${accOptions(accByName("Capital")?.id)}</select></label>`:""}
+    <label>Party Name (optional)<input id="tplPartyName" placeholder="e.g. Ahmed Traders"></label>
+    <label>Narration<input id="tplNarr" value="${esc(tpl.narration)}"></label>
+   </div>
+   <p class="muted">Journal: <span class="badge">${tpl.journal}</span></p>
+   <div id="tplPrev"></div>
+   <button class="btn" onclick="saveTemplate()">Save Entry</button>
+  </div>
+  <div class="panel"><h2>${editingId?"Entry Edit Karen":"Manual Compound Entry"}</h2>
+   <p class="muted">Koi bhi entry: jitni lines chahiye add karen (compound, opening, closing, rectification, transfer — sab). Total Debit = Total Credit lazmi hai, warna save nahi hogi.</p>
+   <div class="grid">
+    <label>Date<input type="date" id="mDate" value="${manual.date}"></label>
+    <label>Journal<select id="mType">${ALL_JOURNALS.map(j=>`<option${j===manual.type?" selected":""}>${j}</option>`).join("")}</select></label>
+    <label>Party<input id="mParty" value="${esc(manual.party)}" placeholder="Customer / Supplier"></label>
+    <label>Narration<input id="mNarr" value="${esc(manual.narration)}"></label>
+   </div>
+   ${table(["Account","~Debit (Rs.)","~Credit (Rs.)",""],
+     manual.lines.map((l,i)=>`<tr><td><select id="ma${i}">${accOptions(l.account||S.accounts[0].id)}</select></td>
+      <td><input type="number" id="md${i}" min="0" step="any" value="${l.debit}" oninput="mTotals()"></td>
+      <td><input type="number" id="mc${i}" min="0" step="any" value="${l.credit}" oninput="mTotals()"></td>
+      <td><button class="btn danger" onclick="mRemove(${i})">✕</button></td></tr>`).join("")+
+     `<tr class="total"><td>Total</td><td class="num" id="mtd">Rs. 0</td><td class="num" id="mtc">Rs. 0</td><td></td></tr>`)}
+   <p id="mmsg" class="muted"></p>
+   <button class="btn alt" onclick="mAdd()">+ Add Line</button>
+   <button class="btn" onclick="saveManual()">${editingId?"Update Entry":"Save Entry"}</button>
+   ${editingId?`<button class="btn alt" onclick="editingId=null;manual={date:today(),type:'Residual Entries',party:'',narration:'',lines:[{account:'',debit:'',credit:''},{account:'',debit:'',credit:''}]};NewEntry()">Cancel Edit</button>`:""}
+  </div>`;
+  tplPreview();mTotals();
+}
+function tplCurrent(){
+  const tpl=TEMPLATES.find(t=>t.id===tplId);
+  const A=+($("#tplAmt")?.value||0),B=+($("#tplAmt2")?.value||0);
+  const lines=tplLines(tpl,A,B,$("#tplPay")?.value||"Cash",$("#tplParty")?.value,$("#tplPartyB")?.value);
+  return {tpl,A,B,lines};
+}
+function tplPreview(){
+  const {tpl,lines}=tplCurrent();
+  if(!$("#tplPrev"))return;
+  if(!lines.length){$("#tplPrev").innerHTML='<p class="muted">Amount dalen, entry ka preview yahan ayega.</p>';return;}
+  $("#tplPrev").innerHTML=table(["Account","~Debit","~Credit"],
+    lines.map(l=>`<tr><td>${l.credit?"&nbsp;&nbsp;&nbsp;To ":""}${esc(acc(l.account)?.name||"?")}</td>
+     <td class="num">${l.debit?fmt(l.debit):""}</td><td class="num">${l.credit?fmt(l.credit):""}</td></tr>`).join(""));
+}
+function saveTemplate(){
+  const {tpl,A,lines}=tplCurrent();
+  if(!A||A<=0){alert("Amount dalen.");return;}
+  const errs=validateEntry(S,tpl.journal,$("#tplDate").value,lines);
+  if(errs.length){alert(errs.join("\n"));return;}
+  if(addEntry($("#tplDate").value,tpl.journal,$("#tplNarr").value,lines,$("#tplPartyName").value)){
+    alert("Entry save ho gayi ✓ ("+tpl.name+")");NewEntry();
+  }
+}
+function mCollect(){
+  manual.date=$("#mDate").value;manual.type=$("#mType").value;
+  manual.party=$("#mParty").value;manual.narration=$("#mNarr").value;
+  manual.lines=manual.lines.map((_,i)=>({account:$("#ma"+i).value,debit:$("#md"+i).value,credit:$("#mc"+i).value}));
+}
+function mAdd(){mCollect();manual.lines.push({account:"",debit:"",credit:""});NewEntry();}
+function mRemove(i){mCollect();if(manual.lines.length>2)manual.lines.splice(i,1);NewEntry();}
+function mTotals(){
+  let d=0,c=0;
+  manual.lines.forEach((_,i)=>{d+=+($("#md"+i)?.value||0);c+=+($("#mc"+i)?.value||0);});
+  if($("#mtd")){$("#mtd").textContent=fmt(d);$("#mtc").textContent=fmt(c);
+   $("#mmsg").innerHTML=(d>0&&Math.abs(d-c)<0.005)?'<span class="balanced">✓ Balanced — save kar sakte hain</span>':'<span class="unbalanced">Total Debit aur total Credit barabar hona chahiye</span>';}
+}
+function saveManual(){
+  mCollect();
+  const lines=manual.lines.filter(l=>+l.debit>0||+l.credit>0)
+    .map(l=>({account:l.account,debit:+l.debit||0,credit:+l.credit||0}));
+  const errs=validateEntry(S,manual.type,manual.date,lines);
+  if(errs.length){alert(errs.join("\n"));return;}
+  if(editingId){
+    const e=S.entries.find(x=>x.id===editingId);
+    Object.assign(e,{date:manual.date,type:manual.type,party:manual.party,narration:manual.narration,lines});
+    editingId=null;save();alert("Entry update ho gayi ✓");
+  }else{
+    if(!addEntry(manual.date,manual.type,manual.narration,lines,manual.party))return;
+    alert("Entry save ho gayi ✓");
+  }
+  manual={date:today(),type:"Residual Entries",party:"",narration:"",lines:[{account:"",debit:"",credit:""},{account:"",debit:"",credit:""}]};
+  NewEntry();
+}
+
+/* ---------- All Entries: search / filter / date range ---------- */
+let fQ="",fJournal="",fFrom="",fTo="";
+function filteredEntries(){
+  return S.entries.filter(e=>
+    (!fJournal||e.type===fJournal)&&(!fFrom||e.date>=fFrom)&&(!fTo||e.date<=fTo)&&
+    (!fQ||(e.narration+" "+e.party+" "+e.voucher+" "+e.lines.map(l=>acc(l.account)?.name).join(" ")).toLowerCase().includes(fQ.toLowerCase())));
+}
+function AllEntries(){
+  const list=[...filteredEntries()].reverse();
+  $("#app").innerHTML=`<div class="panel"><h2>All Entries — Search & Filter</h2>
+   <div class="grid">
+    <label>Search (party, narration, account, voucher)<input id="fq" value="${esc(fQ)}" placeholder="e.g. Ahmed, rent, V-001"></label>
+    <label>Journal<select id="fj"><option value="">Sab Journals</option>${ALL_JOURNALS.map(j=>`<option${j===fJournal?" selected":""}>${j}</option>`).join("")}</select></label>
+    <label>Date From<input type="date" id="ffrom" value="${fFrom}"></label>
+    <label>Date To<input type="date" id="fto" value="${fTo}"></label>
+   </div>
+   <button class="btn" onclick="fQ=$('#fq').value;fJournal=$('#fj').value;fFrom=$('#ffrom').value;fTo=$('#fto').value;AllEntries()">Search / Filter</button>
+   <button class="btn alt" onclick="fQ=fJournal=fFrom=fTo='';AllEntries()">Clear</button>
+   <button class="btn alt" onclick="csvExport('entries')">CSV Export (Filtered)</button>
+   <button class="btn alt" onclick="window.print()">Print / PDF</button>
+   <p class="muted">${list.length} entries mili. Edit karne se ledger, cash book aur trial balance khud update ho jate hain.</p>
+   ${generalTable(list)}</div>`;
+}
+
+/* ---------- CSV export: sab books ---------- */
+function csvDownload(name,rows){
+  const csv=rows.map(r=>r.map(v=>`"${String(v??"").replace(/"/g,'""')}"`).join(",")).join("\n");
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv"}));
+  a.download=name;a.click();URL.revokeObjectURL(a.href);
+}
+function csvExport(kind){
+  const b=balances();
+  if(kind==="entries"){
+    const rows=[["Date","Voucher","Journal","Party","Narration","Account","Debit","Credit"]];
+    (tab==="All Entries"?filteredEntries():S.entries).forEach(e=>e.lines.forEach(l=>
+      rows.push([e.date,e.voucher,e.type,e.party,e.narration,acc(l.account)?.name,l.debit||"",l.credit||""])));
+    csvDownload("hisaabpro-entries.csv",rows);
+  }else if(kind==="ledger"){
+    const rows=[["Account","Date","Voucher","Journal","Particulars","Debit","Credit"]];
+    S.accounts.forEach(a=>S.entries.forEach(e=>e.lines.filter(l=>l.account===a.id).forEach(l=>
+      rows.push([a.name,e.date,e.voucher,e.type,e.narration,l.debit||"",l.credit||""]))));
+    csvDownload("hisaabpro-ledgers.csv",rows);
+  }else if(kind==="trial"){
+    const rows=[["Account","Type","Ledger","Debit","Credit"]];
+    S.accounts.forEach(a=>{const d=b[a.id].dr-b[a.id].cr;
+      rows.push([a.name,a.type,a.ledger||"general",d>0?d.toFixed(2):"",d<0?(-d).toFixed(2):""]);});
+    csvDownload("hisaabpro-trial-balance.csv",rows);
+  }else if(kind==="cashbook"){
+    const rows=[["Date","Voucher","Particulars","Cash Dr","Bank Dr","Discount Allowed","Cash Cr","Bank Cr","Discount Received"]];
+    S.entries.forEach(e=>{
+      const v=[lineAmt(e,"Cash","debit"),lineAmt(e,"Bank","debit"),lineAmt(e,"Discount Allowed","debit"),
+               lineAmt(e,"Cash","credit"),lineAmt(e,"Bank","credit"),lineAmt(e,"Discount Received","credit")];
+      if(v.some(x=>x))rows.push([e.date,e.voucher,e.narration,...v.map(x=>x||"")]);});
+    csvDownload("hisaabpro-cash-book.csv",rows);
+  }else if(kind==="accounts"){
+    csvDownload("hisaabpro-chart-of-accounts.csv",[["Account","Type","Ledger","Opening","Balance"],
+      ...S.accounts.map(a=>[a.name,a.type,a.ledger||"general",a.opening,(b[a.id].dr-b[a.id].cr).toFixed(2)])]);
+  }else if(kind==="inventory"){
+    csvDownload("hisaabpro-inventory.csv",[["Item","Qty","Unit Cost","Value"],
+      ...S.inventory.map(i=>[i.name,i.qty,i.cost,(i.qty*i.cost).toFixed(2)])]);
+  }else if(kind==="recpay"){
+    csvDownload("hisaabpro-receivables-payables.csv",[["Account","Ledger","Balance"],
+      ...S.accounts.filter(a=>a.ledger==="sales"||a.ledger==="purchase").map(a=>[a.name,a.ledger,netBal(a).toFixed(2)])]);
+  }
+}
+
 
 /* ---------- backup / restore / reset ---------- */
 function exportData(){
