@@ -37,7 +37,10 @@ const DEFAULT_ACCOUNTS=[
  ["Cheques in Hand","Asset","general"],["Machinery","Asset","general"],["Motor Vehicle","Asset","general"],
  ["Building","Asset","general"],["Furniture & Fixtures","Asset","general"],["Computer Equipment","Asset","general"],
  ["Insurance Expense","Expense","general"],["Telephone Expense","Expense","general"],["Transport Expense","Expense","general"],
- ["Commission Income","Income","general"],["Commission Expense","Expense","general"],["Service Income","Income","general"]
+ ["Commission Income","Income","general"],["Commission Expense","Expense","general"],["Service Income","Income","general"],
+ ["Cost of Sales","Expense","general"],["Suspense Account","Liability","general"],["Sales Tax / VAT Payable","Liability","general"],
+ ["Wages Expense","Expense","general"],["Carriage Inwards","Expense","general"],["Carriage Outwards","Expense","general"],
+ ["Opening Stock","Expense","general"],["Closing Stock","Asset","general"]
 ].map((a,i)=>({id:"a"+(i+1),name:a[0],type:a[1],ledger:a[2],opening:0}));
 
 function freshState(){return{accounts:JSON.parse(JSON.stringify(DEFAULT_ACCOUNTS)),entries:[],inventory:[],seq:1};}
@@ -122,14 +125,88 @@ function editEntry(id){
   render();window.scrollTo(0,0);
 }
 
+
+/* ---------- Advanced: Frank Wood topics + practice question ---------- */
+function Advanced(){
+ const sales=nameBal("Sales")-nameBal("Sales Returns"), purch=nameBal("Purchases")-nameBal("Purchase Returns");
+ const gross=sales-purch-nameBal("Cost of Sales");
+ const ca=S.accounts.filter(a=>a.type==="Asset").reduce((x,a)=>x+netBal(a),0);
+ const cl=S.accounts.filter(a=>a.type==="Liability").reduce((x,a)=>x+netBal(a),0);
+ const rec=S.accounts.filter(a=>a.ledger==="sales").reduce((x,a)=>x+netBal(a),0);
+ const pay=S.accounts.filter(a=>a.ledger==="purchase").reduce((x,a)=>x+netBal(a),0);
+ const ratio=(a,b)=>b? (a/b).toFixed(2)+" : 1":"—";
+ $("#app").innerHTML=`
+ <div class="panel"><h2>Practice Question — January 2026</h2>
+ <p class="muted">Book-keeping practice question ki transactions ek click mein load karen, phir Journals, Ledgers, Cash Book aur Trial Balance khud check karen. Pehle apna data Export Backup se save kar len, ye maujooda entries replace kar dega.</p>
+ <button class="btn" onclick="loadPractice()">Practice Question Load Karen</button></div>
+ <div class="panel book"><h2 class="book-title">Trading Account (Summary)</h2>
+ ${table(["Particulars","~Rs."],[["Net Sales",sales],["Less: Net Purchases",-purch],["Less: Cost of Sales",-nameBal("Cost of Sales")],["<b>Gross Profit / (Loss)</b>","<b>"+fmt(gross)+"</b>"]].map(r=>`<tr><td>${r[0]}</td><td class="num">${typeof r[1]==="number"?fmt(r[1]):r[1]}</td></tr>`).join(""))}</div>
+ <div class="panel"><h2>Control Accounts</h2>
+ ${table(["Control Account","~Balance"],`<tr><td>Accounts Receivable Control (Sales Ledger total)</td><td class="num">${fmt(rec)}</td></tr><tr><td>Accounts Payable Control (Purchases Ledger total)</td><td class="num">${fmt(pay)}</td></tr><tr><td>Suspense Account</td><td class="num">${fmt(nameBal("Suspense Account"))}</td></tr>`)}</div>
+ <div class="panel"><h2>Accounting Ratios</h2>
+ ${table(["Ratio","~Result"],`<tr><td>Current Ratio (Assets / Liabilities)</td><td class="num">${ratio(ca,cl)}</td></tr><tr><td>Gross Profit % (Gross Profit / Net Sales)</td><td class="num">${sales?(gross/sales*100).toFixed(1)+"%":"—"}</td></tr><tr><td>Receivables / Sales</td><td class="num">${sales?(rec/sales*100).toFixed(1)+"%":"—"}</td></tr>`)}</div>
+ <div class="panel"><h2>Bank Reconciliation</h2><div class="grid">
+ <label>Bank Statement Balance<input type="number" id="brStmt" step="any"></label>
+ <label>Unpresented Cheques<input type="number" id="brUnp" step="any" value="0"></label>
+ <label>Uncredited Deposits<input type="number" id="brUnc" step="any" value="0"></label></div>
+ <button class="btn" onclick="bankRec()">Reconcile</button><p id="brOut" class="muted">Cash Book Bank balance: <b>${fmt(nameBal("Bank"))}</b></p></div>
+ <div class="panel"><h2>Depreciation Calculator</h2><div class="grid">
+ <label>Cost<input type="number" id="depCost" step="any"></label><label>Rate %<input type="number" id="depRate" step="any"></label>
+ <label>Years<input type="number" id="depYears" value="3"></label>
+ <label>Method<select id="depMethod"><option value="sl">Straight Line</option><option value="rb">Reducing Balance</option></select></label></div>
+ <button class="btn" onclick="depCalc()">Calculate</button><div id="depOut"></div></div>
+ <div class="panel"><h2>Stock Valuation (FIFO / Weighted Average)</h2><div class="grid">
+ <label>Units Bought<input type="number" id="stQty" step="any"></label><label>Cost per Unit<input type="number" id="stCost" step="any"></label>
+ <label>Units Sold<input type="number" id="stSold" step="any"></label></div>
+ <button class="btn" onclick="stockCalc()">Calculate</button><p id="stOut" class="muted"></p></div>
+ <div class="panel"><h2>Sales Tax / VAT &amp; Payroll</h2><div class="grid">
+ <label>Amount (excl. tax)<input type="number" id="vatAmt" step="any"></label><label>Tax Rate %<input type="number" id="vatRate" value="18" step="any"></label>
+ <label>Gross Salary<input type="number" id="payGross" step="any"></label><label>Deductions<input type="number" id="payDed" step="any" value="0"></label></div>
+ <button class="btn" onclick="vatPayCalc()">Calculate</button><p id="vatOut" class="muted"></p></div>`;
+}
+function bankRec(){const adj=(+$("#brStmt").value||0)-(+$("#brUnp").value||0)+(+$("#brUnc").value||0);
+ $("#brOut").innerHTML=`Adjusted Bank Balance: <b>${fmt(adj)}</b> | Cash Book Bank: <b>${fmt(nameBal("Bank"))}</b> | Difference: <b>${fmt(adj-nameBal("Bank"))}</b>`;}
+function depCalc(){let bal=+$("#depCost").value||0;const rate=(+$("#depRate").value||0)/100,yrs=+$("#depYears").value||0,m=$("#depMethod").value;let rows="";
+ for(let y=1;y<=yrs;y++){const dep=m==="sl"?(+$("#depCost").value||0)*rate:bal*rate;bal-=dep;rows+=`<tr><td>Year ${y}</td><td class="num">${fmt(dep)}</td><td class="num">${fmt(bal)}</td></tr>`;}
+ $("#depOut").innerHTML=table(["Year","~Depreciation","~Book Value"],rows);}
+function stockCalc(){const q=+$("#stQty").value||0,c=+$("#stCost").value||0,sold=+$("#stSold").value||0;
+ $("#stOut").innerHTML=`Closing Stock: <b>${Math.max(q-sold,0)} units</b> = <b>${fmt(Math.max(q-sold,0)*c)}</b> (single purchase rate par FIFO aur Weighted Average barabar hote hain).`;}
+function vatPayCalc(){const a=+$("#vatAmt").value||0,r=(+$("#vatRate").value||0)/100;
+ $("#vatOut").innerHTML=`Tax: <b>${fmt(a*r)}</b> | Total incl. tax: <b>${fmt(a*(1+r))}</b> | Net Salary: <b>${fmt((+$("#payGross").value||0)-(+$("#payDed").value||0))}</b>`;}
+function loadPractice(){
+ if(!confirm("Practice question load karne se maujooda entries replace ho jayengi. Pehle backup export kar liya?"))return;
+ const keep=S.accounts;S=freshState();S.accounts=keep;S.entries=[];S.seq=1;
+ const E=(date,type,narr,party,pairs)=>{const lines=pairs.map(x=>({account:accByName(x[0]).id,debit:x[1]||0,credit:x[2]||0}));
+  S.entries.push({id:"e"+S.seq,voucher:"V-"+String(S.seq).padStart(3,"0"),date,type,narration:narr,party:party||"",lines});S.seq++;};
+ E("2026-01-01","Cash Journal","Started business with cash","",[["Cash",500000],["Capital",0,500000]]);
+ E("2026-01-02","Cash Journal","Opened bank account, cash deposited","",[["Bank",300000],["Cash",0,300000]]);
+ E("2026-01-03","Purchase Journal","Goods bought on credit","Ahmed Traders",[["Purchases",120000],["Accounts Payable",0,120000]]);
+ E("2026-01-04","Purchase Journal","Goods bought on credit","Bilal & Co.",[["Purchases",80000],["Accounts Payable",0,80000]]);
+ E("2026-01-05","Sales Journal","Goods sold on credit","Hassan Store",[["Accounts Receivable",150000],["Sales",0,150000]]);
+ E("2026-01-05","Residual Entries","Cost of goods sold","Hassan Store",[["Cost of Sales",120000],["Inventory / Stock",0,120000]]);
+ E("2026-01-06","Sales Journal","Goods sold on credit","Usman Enterprises",[["Accounts Receivable",90000],["Sales",0,90000]]);
+ E("2026-01-06","Residual Entries","Cost of goods sold","Usman Enterprises",[["Cost of Sales",80000],["Inventory / Stock",0,80000]]);
+ E("2026-01-07","Purchase Return Journal","Goods returned to supplier","Ahmed Traders",[["Accounts Payable",10000],["Purchase Returns",0,10000]]);
+ E("2026-01-08","Sales Return Journal","Goods returned by customer","Hassan Store",[["Sales Returns",15000],["Accounts Receivable",0,15000]]);
+ E("2026-01-08","Residual Entries","Returned goods back to stock","Hassan Store",[["Inventory / Stock",13000],["Cost of Sales",0,13000]]);
+ E("2026-01-10","Cash Journal","Cash sales","",[["Cash",70000],["Sales",0,70000]]);
+ E("2026-01-11","Cash Journal","Paid supplier by cheque","Ahmed Traders",[["Accounts Payable",110000],["Bank",0,110000]]);
+ E("2026-01-12","Cash Journal","Cheque received from customer","Hassan Store",[["Bank",120000],["Accounts Receivable",0,120000]]);
+ E("2026-01-13","Cash Journal","Transportation charges paid","",[["Transport Expense",5000],["Cash",0,5000]]);
+ E("2026-01-14","Cash Journal","Office rent paid by cheque","",[["Rent Expense",20000],["Bank",0,20000]]);
+ E("2026-01-15","Cash Journal","Salaries paid","",[["Salaries Expense",25000],["Cash",0,25000]]);
+ E("2026-01-25","Cash Journal","Cash received from customer","Usman Enterprises",[["Cash",90000],["Accounts Receivable",0,90000]]);
+ save();tab="Trial Balance";render();
+}
+
 /* ---------- navigation ---------- */
 let tab="Dashboard",journalTab="Cash Journal",ledgerTab="general",ledgerAccount="";
-const TABS=["Dashboard","New Entry","All Entries","Journals","Cash Book","Ledgers","Trial Balance","Chart of Accounts","Receivables & Payables","Inventory","Reports"];
+const TABS=["Dashboard","New Entry","All Entries","Journals","Cash Book","Ledgers","Trial Balance","Chart of Accounts","Receivables & Payables","Inventory","Reports","Advanced"];
 function render(){
   $("#nav").innerHTML=TABS.map(t=>`<button class="${t===tab?"active":""}" onclick="tab='${t}';render()">${t}</button>`).join("");
   ({"Dashboard":Dashboard,"New Entry":NewEntry,"All Entries":AllEntries,"Journals":Journals,"Cash Book":CashBook,
     "Ledgers":Ledgers,"Trial Balance":TrialBalance,"Chart of Accounts":Chart,
-    "Receivables & Payables":RecPay,"Inventory":Inventory,"Reports":Reports})[tab]();
+    "Receivables & Payables":RecPay,"Inventory":Inventory,"Reports":Reports,"Advanced":Advanced})[tab]();
 }
 const table=(heads,rows)=>`<div class="table-wrap"><table><tr>${heads.map(h=>`<th${h.startsWith("~")?' class="num"':""}>${h.replace("~","")}</th>`).join("")}</tr>${rows}</table></div>`;
 
