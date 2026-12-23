@@ -1,241 +1,31 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>HisaabPro — Accounting App</title>
-<style>
-*{box-sizing:border-box}body{margin:0;font-family:Segoe UI,system-ui,Arial,sans-serif;background:#f4f6f9;color:#1c2733}
-header{background:#0f3d3e;color:#fff;padding:18px 24px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px}
-header h1{margin:0;font-size:26px}header p{margin:2px 0 0;opacity:.85;font-size:13px}
-nav{display:flex;gap:6px;flex-wrap:wrap;padding:12px 24px;background:#fff;border-bottom:1px solid #dde3ea;position:sticky;top:0;z-index:5}
-nav button{border:1px solid #cfd8e3;background:#fff;padding:8px 14px;border-radius:20px;cursor:pointer;font-weight:600}
-nav button.active{background:#0f766e;color:#fff;border-color:#0f766e}
-main{padding:22px 24px;max-width:1250px;margin:auto}
-.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px;margin-bottom:18px}
-.card{background:#fff;border-radius:12px;padding:16px;box-shadow:0 1px 4px rgba(0,0,0,.07)}
-.card h3{margin:0 0 6px;font-size:13px;color:#5b6b7c;text-transform:uppercase;letter-spacing:.5px}
-.card .v{font-size:22px;font-weight:700}
-.panel{background:#fff;border-radius:12px;padding:18px;box-shadow:0 1px 4px rgba(0,0,0,.07);margin-bottom:18px;overflow-x:auto}
-table{width:100%;border-collapse:collapse;font-size:14px}th,td{border:1px solid #e1e7ee;padding:8px;text-align:left}
-th{background:#eef4f4}td.num,th.num{text-align:right}.total{font-weight:700;background:#f7fafc}
-input,select,textarea{padding:8px;border:1px solid #cfd8e3;border-radius:8px;font:inherit}
-label{font-size:13px;font-weight:600;display:flex;flex-direction:column;gap:4px}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:12px}
-.btn{background:#0f766e;color:#fff;border:0;padding:10px 18px;border-radius:8px;cursor:pointer;font-weight:700}
-.btn.alt{background:#e8eef4;color:#1c2733}.btn.danger{background:#b91c1c}
-.quick{display:flex;gap:8px;flex-wrap:wrap}.quick button{border:1px solid #0f766e;color:#0f766e;background:#f0fdfa;padding:8px 12px;border-radius:20px;cursor:pointer;font-weight:600}
-.balanced{color:#0f766e;font-weight:700}.unbalanced{color:#b91c1c;font-weight:700}
-h2{margin-top:0}.muted{color:#5b6b7c;font-size:13px}
-@media(max-width:640px){main{padding:14px}header,nav{padding-left:14px;padding-right:14px}}
-</style></head><body>
-<header><div><h1>HisaabPro</h1><p>Complete double-entry accounting — journal, cash book, ledger, trial balance &amp; more</p></div>
-<div><button class="btn alt" onclick="exportData()">Export JSON</button> <button class="btn danger" onclick="resetAll()">Reset Books</button></div></header>
-<nav id="nav"></nav><main id="app"></main>
-<script>
-const $=s=>document.querySelector(s);
-const fmt=n=>'Rs. '+Number(n||0).toLocaleString('en-PK',{maximumFractionDigits:2});
-const today=()=>new Date().toISOString().slice(0,10);
-const TYPES=['Asset','Liability','Capital','Income','Expense'];
-const DEBIT_NORMAL=['Asset','Expense'];
-const DEFAULT_ACCOUNTS=[
- ['Cash','Asset'],['Bank','Asset'],['Accounts Receivable','Asset'],['Inventory / Goods','Asset'],
- ['Furniture & Equipment','Asset'],['Prepaid Expenses','Asset'],
- ['Accounts Payable','Liability'],['Loan Payable','Liability'],['Accrued Expenses','Liability'],
- ['Capital','Capital'],['Drawings','Capital'],
- ['Sales','Income'],['Sales Returns','Income'],['Discount Received','Income'],['Other Income','Income'],
- ['Purchases','Expense'],['Purchase Returns','Expense'],['Discount Allowed','Expense'],
- ['Rent Expense','Expense'],['Salaries Expense','Expense'],['Utilities Expense','Expense'],
- ['Stationery Expense','Expense'],['Conveyance Expense','Expense'],['Miscellaneous Expense','Expense']
-].map((a,i)=>({id:'a'+(i+1),name:a[0],type:a[1],opening:0}));
-let S=load();
-function load(){try{const d=JSON.parse(localStorage.getItem('hisaabpro'));if(d&&d.accounts)return d}catch(e){}
- return{accounts:JSON.parse(JSON.stringify(DEFAULT_ACCOUNTS)),entries:[],inventory:[],seq:1};}
-function save(){localStorage.setItem('hisaabpro',JSON.stringify(S));}
-const acc=id=>S.accounts.find(a=>a.id===id);
-const accByName=n=>S.accounts.find(a=>a.name===n);
-function balances(){const b={};S.accounts.forEach(a=>b[a.id]={dr:0,cr:0});
- S.accounts.forEach(a=>{if(a.opening){DEBIT_NORMAL.includes(a.type)||a.name==='Drawings'?b[a.id].dr+=+a.opening:b[a.id].cr+=+a.opening}});
- S.entries.forEach(e=>e.lines.forEach(l=>{if(b[l.account]){b[l.account].dr+=+l.debit||0;b[l.account].cr+=+l.credit||0}}));
- return b;}
-function netBal(a,b){const x=b[a.id];return DEBIT_NORMAL.includes(a.type)||a.name==='Drawings'?x.dr-x.cr:x.cr-x.dr;}
-function totalByType(t){const b=balances();return S.accounts.filter(a=>a.type===t).reduce((s,a)=>s+netBal(a,b),0);}
-function nameBal(n){const a=accByName(n);return a?netBal(a,balances()):0;}
-let tab='Dashboard';
-const TABS=['Dashboard','Journal','Cash Book','Petty Cash','Ledger','Trial Balance','Chart of Accounts','Receivables & Payables','Inventory','Reports'];
-function renderNav(){$('#nav').innerHTML=TABS.map(t=>`<button class="${t===tab?'active':''}" onclick="tab='${t}';render()">${t}</button>`).join('');}
-function render(){renderNav();({Dashboard,Journal,CashBook,PettyCash,Ledger,TrialBalance,Chart,RecPay,Inventory,Reports}[tab.replace(/[^A-Za-z]/g,'')]||Dashboard)();}
-function esc(s){return String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
-/* ---------- Dashboard ---------- */
-function Dashboard(){const inc=totalByType('Income'),exp=totalByType('Expense'),profit=inc-exp;
- const assets=totalByType('Asset'),liab=totalByType('Liability'),cap=totalByType('Capital');
- $('#app').innerHTML=`<div class="cards">
- ${[['Cash in Hand',nameBal('Cash')],['Bank Balance',nameBal('Bank')],['Receivables',nameBal('Accounts Receivable')],
- ['Payables',nameBal('Accounts Payable')],['Inventory Value',S.inventory.reduce((s,i)=>s+i.qty*i.cost,0)],
- [profit>=0?'Net Profit':'Net Loss',Math.abs(profit)]].map(c=>`<div class="card"><h3>${c[0]}</h3><div class="v">${fmt(c[1])}</div></div>`).join('')}
- </div><div class="panel"><h2>Accounting Equation</h2>
- <p>Assets <b>${fmt(assets)}</b> = Liabilities <b>${fmt(liab)}</b> + Capital <b>${fmt(cap)}</b> + Profit <b>${fmt(profit)}</b>
- &nbsp;<span class="${Math.abs(assets-(liab+cap+profit))<0.01?'balanced':'unbalanced'}">${Math.abs(assets-(liab+cap+profit))<0.01?'✓ Balanced':'✗ Not balanced'}</span></p></div>
- <div class="panel"><h2>Quick Entry</h2><p class="muted">One tap records a balanced double entry. Amount poocha jayega.</p>
- <div class="quick">${Object.keys(QUICK).map(k=>`<button onclick="quick('${k}')">${k}</button>`).join('')}</div></div>
- <div class="panel"><h2>Recent Entries</h2>${entriesTable(S.entries.slice(-8).reverse())}</div>`;}
-const QUICK={
- 'Capital Introduced (Cash)':['Cash','Capital','Capital introduced'],
- 'Capital Introduced (Bank)':['Bank','Capital','Capital introduced in bank'],
- 'Cash Sales':['Cash','Sales','Cash sales'],
- 'Credit Sales':['Accounts Receivable','Sales','Credit sales'],
- 'Cash Purchases':['Purchases','Cash','Cash purchases of goods'],
- 'Credit Purchases':['Purchases','Accounts Payable','Credit purchases of goods'],
- 'Received from Customer':['Cash','Accounts Receivable','Received from customer'],
- 'Paid to Supplier':['Accounts Payable','Cash','Paid to supplier'],
- 'Rent Paid':['Rent Expense','Cash','Rent paid'],
- 'Salaries Paid':['Salaries Expense','Cash','Salaries paid'],
- 'Loan Received':['Bank','Loan Payable','Loan received'],
- 'Drawings (Cash)':['Drawings','Cash','Owner drawings'],
- 'Cash Deposited in Bank':['Bank','Cash','Contra: cash deposited in bank'],
- 'Cash Withdrawn from Bank':['Cash','Bank','Contra: cash withdrawn from bank']};
-function quick(k){const amt=parseFloat(prompt(k+' — amount (Rs.):'));if(!amt||amt<=0)return;
- const[d,c,n]=QUICK[k];addEntry(today(),'General Journal',n,[{account:accByName(d).id,debit:amt,credit:0},{account:accByName(c).id,debit:0,credit:amt}]);render();}
-function addEntry(date,type,narration,lines){S.entries.push({id:'e'+(S.seq),voucher:'V-'+String(S.seq).padStart(3,'0'),date,type,narration,lines});S.seq++;save();}
-/* ---------- Journal ---------- */
-const JTYPES=['General Journal','Sales Journal','Purchases Journal','Sales Returns Journal','Purchase Returns Journal','Cash Receipts Journal','Cash Payments Journal','Bank Journal','Petty Cash Journal','Opening Journal','Adjustment Journal','Closing Journal'];
-let jLines=2;
-function Journal(){$('#app').innerHTML=`<div class="panel"><h2>New Journal Entry</h2>
- <div class="grid"><label>Date<input type="date" id="jdate" value="${today()}"></label>
- <label>Journal Type<select id="jtype">${JTYPES.map(t=>`<option>${t}</option>`).join('')}</select></label>
- <label>Narration<input id="jnarr" placeholder="e.g. Goods sold on credit"></label></div>
- <table><tr><th>Account</th><th class="num">Debit (Rs.)</th><th class="num">Credit (Rs.)</th></tr>
- ${Array.from({length:jLines},(_,i)=>`<tr><td><select id="ja${i}" style="width:100%">${S.accounts.map(a=>`<option value="${a.id}">${esc(a.name)} (${a.type})</option>`).join('')}</select></td>
- <td><input type="number" id="jd${i}" min="0" style="width:100%" oninput="jTotals()"></td>
- <td><input type="number" id="jc${i}" min="0" style="width:100%" oninput="jTotals()"></td></tr>`).join('')}
- <tr class="total"><td>Total</td><td class="num" id="jtd">0</td><td class="num" id="jtc">0</td></tr></table>
- <p id="jmsg" class="muted"></p>
- <button class="btn alt" onclick="jLines++;Journal()">+ Add Line</button>
- <button class="btn" onclick="saveJournal()">Save Entry</button></div>
- <div class="panel"><h2>Journal Book</h2>${entriesTable([...S.entries].reverse())}</div>`;jTotals();}
-function jTotals(){let d=0,c=0;for(let i=0;i<jLines;i++){d+=+($('#jd'+i)?.value||0);c+=+($('#jc'+i)?.value||0);}
- $('#jtd').textContent=fmt(d);$('#jtc').textContent=fmt(c);
- $('#jmsg').innerHTML=d===c&&d>0?'<span class="balanced">✓ Balanced — save kar sakte hain</span>':'<span class="unbalanced">Debit aur Credit barabar hona chahiye</span>';}
-function saveJournal(){const lines=[];let d=0,c=0;
- for(let i=0;i<jLines;i++){const dr=+($('#jd'+i).value||0),cr=+($('#jc'+i).value||0);
-  if(dr||cr)lines.push({account:$('#ja'+i).value,debit:dr,credit:cr});d+=dr;c+=cr;}
- if(!lines.length||d!==c||d<=0){alert('Entry balanced nahi hai. Debit = Credit hona chahiye.');return;}
- addEntry($('#jdate').value,$('#jtype').value,$('#jnarr').value,lines);jLines=2;Journal();}
-function entriesTable(list){if(!list.length)return '<p class="muted">Abhi koi entry nahi. Quick Entry ya Journal se pehli entry dalen.</p>';
- return `<table><tr><th>Date</th><th>Voucher</th><th>Type</th><th>Particulars</th><th class="num">Debit</th><th class="num">Credit</th><th></th></tr>
- ${list.map(e=>e.lines.map((l,i)=>`<tr>${i===0?`<td rowspan="${e.lines.length}">${e.date}</td><td rowspan="${e.lines.length}">${e.voucher}</td><td rowspan="${e.lines.length}">${esc(e.type)}</td>`:''}
- <td>${l.credit?'&nbsp;&nbsp;&nbsp;To ':''}${esc(acc(l.account)?.name||'?')}${i===e.lines.length-1&&e.narration?`<br><span class="muted">(${esc(e.narration)})</span>`:''}</td>
- <td class="num">${l.debit?fmt(l.debit):''}</td><td class="num">${l.credit?fmt(l.credit):''}</td>
- ${i===0?`<td rowspan="${e.lines.length}"><button class="btn danger" onclick="delEntry('${e.id}')">Delete</button></td>`:''}</tr>`).join('')).join('')}</table>`;}
-function delEntry(id){if(confirm('Ye entry delete kar dein?')){S.entries=S.entries.filter(e=>e.id!==id);save();render();}}
-/* ---------- Cash Book (triple column) ---------- */
-function CashBook(){const cash=accByName('Cash'),bank=accByName('Bank'),da=accByName('Discount Allowed'),dr2=accByName('Discount Received');
- const L=[],R=[];let lc=0,lb=0,ld=0,rc=0,rb=0,rd=0;
- [...S.entries].sort((a,b)=>a.date.localeCompare(b.date)).forEach(e=>{
-  const get=a=>e.lines.filter(l=>l.account===a.id);
-  const cd=get(cash).reduce((s,l)=>s+l.debit,0),cc=get(cash).reduce((s,l)=>s+l.credit,0);
-  const bd=get(bank).reduce((s,l)=>s+l.debit,0),bc=get(bank).reduce((s,l)=>s+l.credit,0);
-  if(!cd&&!cc&&!bd&&!bc)return;
-  const others=e.lines.filter(l=>![cash.id,bank.id].includes(l.account)).map(l=>acc(l.account)?.name).join(', ')||'Contra';
-  const discA=get(da).reduce((s,l)=>s+l.debit,0),discR=get(dr2).reduce((s,l)=>s+l.credit,0);
-  if(cd||bd){L.push([e.date,others,e.voucher,cd,bd,discA]);lc+=cd;lb+=bd;ld+=discA;}
-  if(cc||bc){R.push([e.date,others,e.voucher,cc,bc,discR]);rc+=cc;rb+=bc;rd+=discR;}});
- const balC=lc-rc,balB=lb-rb,n=Math.max(L.length,R.length);
- const row=r=>r?`<td>${r[0]}</td><td>${esc(r[1])}</td><td>${r[2]}</td><td class="num">${r[3]?fmt(r[3]):''}</td><td class="num">${r[4]?fmt(r[4]):''}</td><td class="num">${r[5]?fmt(r[5]):''}</td>`:'<td colspan="6"></td>';
- $('#app').innerHTML=`<div class="panel"><h2>Cash Book / Journal (Triple Column)</h2>
- <table><tr><th colspan="6">Receipts (Debit)</th><th colspan="6">Payments (Credit)</th></tr>
- <tr>${'<th>Date</th><th>Particulars</th><th>V/N</th><th class="num">Cash (Rs.)</th><th class="num">Bank (Rs.)</th><th class="num">Discount Allowed</th>'.repeat(1)}
- <th>Date</th><th>Particulars</th><th>V/N</th><th class="num">Cash (Rs.)</th><th class="num">Bank (Rs.)</th><th class="num">Discount Received</th></tr>
- ${Array.from({length:n},(_,i)=>`<tr>${row(L[i])}${row(R[i])}</tr>`).join('')||'<tr><td colspan="12" class="muted">Koi cash/bank entry nahi abhi.</td></tr>'}
- <tr class="total"><td colspan="3">Total Receipts</td><td class="num">${fmt(lc)}</td><td class="num">${fmt(lb)}</td><td class="num">${fmt(ld)}</td>
- <td colspan="3">Total Payments</td><td class="num">${fmt(rc)}</td><td class="num">${fmt(rb)}</td><td class="num">${fmt(rd)}</td></tr>
- <tr class="total"><td colspan="12">Balance c/d — Cash: ${fmt(balC)} &nbsp;|&nbsp; Bank: ${fmt(balB)}</td></tr></table></div>`;}
-/* ---------- Petty Cash ---------- */
-function PettyCash(){const rows=[];
- S.entries.forEach(e=>{if(e.type==='Petty Cash Journal')e.lines.filter(l=>l.debit).forEach(l=>rows.push([e.date,e.narration||acc(l.account)?.name,e.voucher,l.debit,
-  /stationery/i.test(acc(l.account)?.name||'')?l.debit:0,/conveyance/i.test(acc(l.account)?.name||'')?l.debit:0]));});
- const tot=rows.reduce((s,r)=>s+r[3],0);
- $('#app').innerHTML=`<div class="panel"><h2>Petty Cash Book</h2>
- <p class="muted">Journal mein type "Petty Cash Journal" select karke entry dalen — yahan analysis columns ke saath ayegi.</p>
- <table><tr><th>Receipt</th><th>Date</th><th>Particulars</th><th>V/N</th><th class="num">Total</th><th class="num">Stationery</th><th class="num">Conveyance</th><th class="num">Other</th></tr>
- ${rows.map((r,i)=>`<tr><td>${i+1}</td><td>${r[0]}</td><td>${esc(r[1])}</td><td>${r[2]}</td><td class="num">${fmt(r[3])}</td><td class="num">${r[4]?fmt(r[4]):''}</td><td class="num">${r[5]?fmt(r[5]):''}</td><td class="num">${!r[4]&&!r[5]?fmt(r[3]):''}</td></tr>`).join('')||'<tr><td colspan="8" class="muted">Koi petty cash entry nahi.</td></tr>'}
- <tr class="total"><td colspan="4">Total</td><td class="num">${fmt(tot)}</td><td colspan="3"></td></tr></table></div>`;}
-/* ---------- Ledger ---------- */
-let ledgerAcc=null;
-function Ledger(){ledgerAcc=ledgerAcc||S.accounts[0].id;const a=acc(ledgerAcc);let bal=0;const rows=[];
- if(a.opening){const d=DEBIT_NORMAL.includes(a.type)||a.name==='Drawings';bal=d?a.opening:-a.opening;
-  rows.push(['—','Opening Balance','',d?a.opening:0,d?0:a.opening,bal]);}
- [...S.entries].sort((x,y)=>x.date.localeCompare(y.date)).forEach(e=>e.lines.filter(l=>l.account===a.id).forEach(l=>{
-  bal+=l.debit-l.credit;rows.push([e.date,e.narration||e.type,e.voucher,l.debit,l.credit,bal]);}));
- $('#app').innerHTML=`<div class="panel"><h2>Ledger</h2>
- <label>Account<select onchange="ledgerAcc=this.value;Ledger()">${S.accounts.map(x=>`<option value="${x.id}" ${x.id===a.id?'selected':''}>${esc(x.name)} (${x.type})</option>`).join('')}</select></label>
- <br><table><tr><th>Date</th><th>Particulars</th><th>V/N</th><th class="num">Debit</th><th class="num">Credit</th><th class="num">Balance</th></tr>
- ${rows.map(r=>`<tr><td>${r[0]}</td><td>${esc(r[1])}</td><td>${r[2]}</td><td class="num">${r[3]?fmt(r[3]):''}</td><td class="num">${r[4]?fmt(r[4]):''}</td><td class="num">${fmt(Math.abs(r[5]))} ${r[5]>=0?'Dr':'Cr'}</td></tr>`).join('')||'<tr><td colspan="6" class="muted">Is account mein koi entry nahi.</td></tr>'}
- </table></div>`;}
-/* ---------- Trial Balance ---------- */
-function TrialBalance(){const b=balances();let td=0,tc=0;const rows=S.accounts.map(a=>{const d=b[a.id].dr-b[a.id].cr;
- if(Math.abs(d)<0.005)return'';if(d>0)td+=d;else tc+=-d;
- return `<tr><td>${esc(a.name)}</td><td>${a.type}</td><td class="num">${d>0?fmt(d):''}</td><td class="num">${d<0?fmt(-d):''}</td></tr>`;}).join('');
- $('#app').innerHTML=`<div class="panel"><h2>Trial Balance</h2>
- <table><tr><th>Account</th><th>Type</th><th class="num">Debit</th><th class="num">Credit</th></tr>${rows||'<tr><td colspan="4" class="muted">Koi balance nahi abhi.</td></tr>'}
- <tr class="total"><td colspan="2">Total</td><td class="num">${fmt(td)}</td><td class="num">${fmt(tc)}</td></tr></table>
- <p class="${Math.abs(td-tc)<0.01?'balanced':'unbalanced'}">${Math.abs(td-tc)<0.01?'✓ Trial Balance balanced hai':'✗ Difference: '+fmt(Math.abs(td-tc))}</p>
- <button class="btn alt" onclick="downloadTB()">Download CSV</button></div>`;}
-function downloadTB(){const b=balances();let csv='Account,Type,Debit,Credit\n';
- S.accounts.forEach(a=>{const d=b[a.id].dr-b[a.id].cr;if(Math.abs(d)>0.004)csv+=`"${a.name}",${a.type},${d>0?d:''},${d<0?-d:''}\n`;});
- dl(new Blob([csv],{type:'text/csv'}),'trial-balance.csv');}
-function dl(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();}
-/* ---------- Chart of Accounts ---------- */
-function Chart(){const b=balances();
- $('#app').innerHTML=`<div class="panel"><h2>Chart of Accounts</h2>
- ${TYPES.map(t=>`<h3>${t==='Liability'?'Liabilities':t+'s'}</h3><table><tr><th>Account</th><th class="num">Opening</th><th class="num">Balance</th><th></th></tr>
- ${S.accounts.filter(a=>a.type===t).map(a=>`<tr><td>${esc(a.name)}</td><td class="num">${a.opening?fmt(a.opening):'—'}</td><td class="num">${fmt(netBal(a,b))}</td>
- <td><button class="btn alt" onclick="ledgerAcc='${a.id}';tab='Ledger';render()">Ledger</button></td></tr>`).join('')}</table>`).join('')}</div>
- <div class="panel"><h2>Add Account</h2><div class="grid">
- <label>Name<input id="aname" placeholder="e.g. Ahmed (Customer)"></label>
- <label>Type<select id="atype">${TYPES.map(t=>`<option>${t}</option>`).join('')}</select></label>
- <label>Opening Balance<input type="number" id="aopen" value="0"></label></div>
- <button class="btn" onclick="addAccount()">Add Account</button>
- <p class="muted">Customer/supplier ke liye Asset (receivable) ya Liability (payable) type mein alag account banayen.</p></div>`;}
-function addAccount(){const n=$('#aname').value.trim();if(!n)return alert('Account ka naam likhen.');
- S.accounts.push({id:'a'+Date.now(),name:n,type:$('#atype').value,opening:+$('#aopen').value||0});save();Chart();}
-/* ---------- Receivables & Payables ---------- */
-function RecPay(){const b=balances();
- const list=(type,label)=>`<div class="panel"><h2>${label}</h2><table><tr><th>Account</th><th class="num">Balance</th></tr>
- ${S.accounts.filter(a=>a.type===type).map(a=>`<tr><td>${esc(a.name)}</td><td class="num">${fmt(netBal(a,b))}</td></tr>`).join('')}
- <tr class="total"><td>Total</td><td class="num">${fmt(totalByType(type))}</td></tr></table></div>`;
- $('#app').innerHTML=list('Asset','Accounts Receivable &amp; Assets')+list('Liability','Accounts Payable &amp; Liabilities');}
-/* ---------- Inventory ---------- */
-function Inventory(){const val=S.inventory.reduce((s,i)=>s+i.qty*i.cost,0);
- $('#app').innerHTML=`<div class="panel"><h2>Inventory / Goods</h2>
- <table><tr><th>Item</th><th class="num">Qty</th><th class="num">Unit Cost</th><th class="num">Value</th><th>Stock In / Out</th><th></th></tr>
- ${S.inventory.map((i,x)=>`<tr><td>${esc(i.name)}</td><td class="num">${i.qty}</td><td class="num">${fmt(i.cost)}</td><td class="num">${fmt(i.qty*i.cost)}</td>
- <td><input type="number" id="mv${x}" style="width:80px" placeholder="qty">
- <button class="btn alt" onclick="move(${x},1)">In</button> <button class="btn alt" onclick="move(${x},-1)">Out</button></td>
- <td><button class="btn danger" onclick="S.inventory.splice(${x},1);save();Inventory()">Delete</button></td></tr>`).join('')||'<tr><td colspan="6" class="muted">Koi item nahi. Neeche se add karen.</td></tr>'}
- <tr class="total"><td colspan="3">Total Inventory Value</td><td class="num">${fmt(val)}</td><td colspan="2"></td></tr></table></div>
- <div class="panel"><h2>Add Item</h2><div class="grid">
- <label>Item Name<input id="iname"></label><label>Quantity<input type="number" id="iqty" value="0"></label>
- <label>Unit Cost (Rs.)<input type="number" id="icost" value="0"></label></div>
- <button class="btn" onclick="addItem()">Add Item</button></div>`;}
-function addItem(){const n=$('#iname').value.trim();if(!n)return alert('Item ka naam likhen.');
- S.inventory.push({name:n,qty:+$('#iqty').value||0,cost:+$('#icost').value||0});save();Inventory();}
-function move(x,dir){const q=+($('#mv'+x).value||0);if(!q)return;
- S.inventory[x].qty=Math.max(0,S.inventory[x].qty+dir*q);save();Inventory();}
-/* ---------- Reports ---------- */
-function Reports(){const b=balances();const inc=totalByType('Income'),exp=totalByType('Expense'),profit=inc-exp;
- const sec=(t,sign=1)=>S.accounts.filter(a=>a.type===t&&Math.abs(netBal(a,b))>0.004)
-  .map(a=>`<tr><td>${esc(a.name)}</td><td class="num">${fmt(sign*netBal(a,b))}</td></tr>`).join('');
- $('#app').innerHTML=`<div class="panel"><h2>Income Statement</h2>
- <table><tr><th colspan="2">Income</th></tr>${sec('Income')}<tr class="total"><td>Total Income</td><td class="num">${fmt(inc)}</td></tr>
- <tr><th colspan="2">Expenses</th></tr>${sec('Expense')}<tr class="total"><td>Total Expenses</td><td class="num">${fmt(exp)}</td></tr>
- <tr class="total"><td>${profit>=0?'Net Profit':'Net Loss'}</td><td class="num">${fmt(Math.abs(profit))}</td></tr></table></div>
- <div class="panel"><h2>Balance Sheet</h2>
- <table><tr><th colspan="2">Assets</th></tr>${sec('Asset')}<tr class="total"><td>Total Assets</td><td class="num">${fmt(totalByType('Asset'))}</td></tr>
- <tr><th colspan="2">Liabilities</th></tr>${sec('Liability')}<tr class="total"><td>Total Liabilities</td><td class="num">${fmt(totalByType('Liability'))}</td></tr>
- <tr><th colspan="2">Capital</th></tr>${sec('Capital')}
- <tr><td>${profit>=0?'Add: Net Profit':'Less: Net Loss'}</td><td class="num">${fmt(profit)}</td></tr>
- <tr class="total"><td>Total Liabilities + Capital</td><td class="num">${fmt(totalByType('Liability')+totalByType('Capital')+profit)}</td></tr></table>
- <button class="btn" onclick="window.print()">Print / Save PDF</button></div>`;}
-function exportData(){dl(new Blob([JSON.stringify(S,null,2)],{type:'application/json'}),'hisaabpro-backup.json');}
-function resetAll(){if(confirm('Saari books reset kar dein? Entries delete ho jayengi.')){
- S={accounts:JSON.parse(JSON.stringify(DEFAULT_ACCOUNTS)),entries:[],inventory:[],seq:1};save();render();}}
-render();
-</script></body></html>
+<meta name="description" content="HisaabPro: complete double-entry accounting — special and general journals, sales, purchase and general ledgers, cash book, trial balance, inventory and reports.">
+<link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+<link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <img src="assets/logo.svg" alt="HisaabPro logo" class="logo">
+    <div>
+      <h1>Hisaab<span>Pro</span></h1>
+      <p>Double-Entry Accounting &bull; Journals &bull; Ledgers &bull; Trial Balance</p>
+    </div>
+  </div>
+  <div class="top-actions">
+    <button class="btn alt" onclick="exportData()">Export Backup</button>
+    <label class="btn alt file-btn">Import<input type="file" id="importFile" accept="application/json" hidden onchange="importData(event)"></label>
+    <button class="btn alt" onclick="window.print()">Print / PDF</button>
+  </div>
+</header>
+<nav id="nav" class="nav" aria-label="Main"></nav>
+<main id="app" class="wrap"></main>
+<footer class="footer">HisaabPro &mdash; built by Muhammad Talha Tariq. Data is saved in your browser (localStorage); export a backup regularly.</footer>
+<script src="assets/js/app.js"></script>
+</body>
+</html>

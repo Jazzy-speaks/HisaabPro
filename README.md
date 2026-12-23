@@ -1,30 +1,72 @@
 # HisaabPro — Accounting App
 
-A complete double-entry accounting web app in a single `index.html` file. No build step, no server needed — just open it in a browser. All data is saved in the browser's localStorage.
+![HisaabPro logo](assets/logo.svg)
 
-## Features
+A complete double-entry accounting web app. No build step and no server needed — open `index.html` in a browser (or host it on GitHub Pages / Vercel). All data is saved in the browser's `localStorage`.
 
-- **Dashboard** — cash, bank, receivables, payables, inventory value, net profit/loss, and the accounting equation (Assets = Liabilities + Capital + Profit) with a balanced check
-- **Quick Entry** — one-tap balanced entries: capital introduced, cash/credit sales, cash/credit purchases, received from customer, paid to supplier, rent, salaries, loan, drawings, contra (cash ↔ bank)
-- **Journal (all types)** — General, Sales, Purchases, Sales Returns, Purchase Returns, Cash Receipts, Cash Payments, Bank, Petty Cash, Opening, Adjustment and Closing journals, with date, voucher number, narration and debit/credit lines that must balance before saving
-- **Cash Book** — triple-column format (Cash / Bank / Discount Allowed on receipts side, Cash / Bank / Discount Received on payments side) with Balance c/d
-- **Petty Cash Book** — analysis columns for Stationery, Conveyance and Other
-- **Ledger** — every account with running Dr/Cr balance
-- **Trial Balance** — debit/credit totals with balanced check and CSV download
-- **Chart of Accounts** — Assets, Liabilities, Capital, Income and Expenses with 24 ready accounts; add your own (including per-customer receivable and per-supplier payable accounts) with opening balances
+## Project structure
+
+```
+HisaabPro/
+├── index.html
+├── README.md
+└── assets/
+    ├── logo.svg
+    ├── css/
+    │   └── style.css
+    └── js/
+        └── app.js
+```
+
+## Journals (each with its own proper table)
+
+**Special Journals**
+
+1. **Cash Journal** — Cash/Bank Debit & Credit with Discount Allowed / Discount Received columns
+2. **Purchase Journal** — Date, Invoice No., Supplier, Amount, with total
+3. **Sales Journal** — Date, Invoice No., Customer, Amount, with total
+4. **Purchase Return Journal** — Date, Debit Note No., Supplier, Amount
+5. **Sales Return Journal** — Date, Credit Note No., Customer, Amount
+6. **Petty Cash Journal** — Total with Stationery / Conveyance / Other analysis columns
+
+**General Journal**
+
+1. **Opening Entries**
+2. **Closing Entries** — including an Auto Closing button that transfers all Income/Expense balances to Capital as profit/loss
+3. **Residual Entries** — all other general entries
+
+## Ledgers (each with account summary + running-balance table)
+
+1. **Sales Ledger** — customer / receivable accounts
+2. **Purchase Ledger** — supplier / payable accounts
+3. **General Ledger** — every other account
+
+## More features
+
+- **Dashboard** — cash, petty cash, bank, receivables, payables, inventory value, profit/loss and the accounting equation with a balanced check
+- **Quick Entry** — one-tap balanced entries (capital, sales, purchases, returns, receipts, payments, rent, salaries, petty cash, loan, drawings, contra) recorded into the correct journal automatically
+- **Cash Book** — triple-column format (Cash / Bank / Discount Allowed on the receipts side, Cash / Bank / Discount Received on the payments side) with Balance c/d, plus the Petty Cash Book
+- **Trial Balance** — debit/credit totals, balanced check and CSV download
+- **Chart of Accounts** — Assets, Liabilities, Capital, Income and Expenses (25 ready accounts); add your own customer/supplier accounts with opening balances
 - **Receivables & Payables** — balances by account with totals
-- **Inventory / Goods** — items with quantity, unit cost, stock in/out and total valuation
+- **Inventory / Goods** — items with quantity, unit cost, stock in/out (with over-stock protection) and valuation
 - **Reports** — Income Statement and Balance Sheet, printable / save as PDF
-- **Export / Reset** — JSON backup export and full reset
+- **Backup** — JSON export and import
+
+## Error-proof by design
+
+An entry **cannot** be saved unless:
+
+- total Debit exactly equals total Credit (and is greater than zero),
+- it has at least two lines, no line carries both Debit and Credit, and no account is repeated in one entry,
+- it follows its journal's rule (e.g. a Sales Journal entry must Credit the Sales account; a Cash Journal entry must involve Cash or Bank).
+
+So the Trial Balance and Balance Sheet stay balanced — no account failure.
 
 ## How to use
 
-1. Open `index.html` in any browser (or host it on GitHub Pages / Vercel).
-2. Record transactions from Quick Entry or the Journal tab.
-3. Ledger, Cash Book, Trial Balance and Reports update automatically from your entries.
-
-## Tech
-
-Plain HTML, CSS and JavaScript — no dependencies. Data persists in `localStorage` under the `hisaabpro` key.
+1. Open `index.html` in any browser.
+2. Record transactions from Quick Entry or the Journals tab.
+3. Ledgers, Cash Book, Trial Balance and Reports update automatically.
 
 Built by Muhammad Talha Tariq.
