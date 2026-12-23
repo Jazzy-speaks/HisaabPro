@@ -761,4 +761,302 @@ function importData(ev){
   }catch(e){alert("Ye sahi HisaabPro backup file nahi hai.");}});
   ev.target.value="";
 }
+
+/* ===== Textbook ruled books (class-photo format) + in-table editing ===== */
+const fmtN=n=>n?Number(n).toLocaleString("en-PK",{maximumFractionDigits:2}):"";
+const lfOf=id=>{const i=S.accounts.findIndex(a=>a.id===id);return i<0?"":i+1;};
+const bookTable=(heads,rows)=>`<div class="table-wrap"><table class="book-table"><tr>${heads.map(h=>`<th${h.startsWith("~")?' class="num"':""}>${h.replace("~","")}</th>`).join("")}</tr>${rows}</table></div>`;
+let inlineEditId=null,inlineDraft=null;
+function editEntry(id){
+  const e=S.entries.find(x=>x.id===id);if(!e)return;
+  inlineEditId=id;
+  inlineDraft={date:e.date,type:e.type,party:e.party||"",narration:e.narration||"",
+    lines:e.lines.map(l=>({account:l.account,debit:l.debit||"",credit:l.credit||""}))};
+  render();window.scrollTo(0,0);
+}
+function inlineCollect(){
+  if(!inlineDraft)return;
+  inlineDraft.date=$("#ieDate").value;inlineDraft.type=$("#ieType").value;
+  inlineDraft.party=$("#ieParty").value;inlineDraft.narration=$("#ieNarr").value;
+  inlineDraft.lines=inlineDraft.lines.map((_,i)=>({account:$("#ieA"+i).value,debit:$("#ieD"+i).value,credit:$("#ieC"+i).value}));
+}
+function inlineAddLine(){inlineCollect();inlineDraft.lines.push({account:S.accounts[0].id,debit:"",credit:""});render();}
+function inlineTotals(){
+  let d=0,c=0;inlineDraft.lines.forEach((_,i)=>{d+=+($("#ieD"+i)?.value||0);c+=+($("#ieC"+i)?.value||0);});
+  if($("#ieTd")){$("#ieTd").textContent=fmtN(d);$("#ieTc").textContent=fmtN(c);
+    $("#ieMsg").innerHTML=(d>0&&Math.abs(d-c)<0.005)?'<span class="balanced">✓ Balanced — save kar sakte hain</span>':'<span class="unbalanced">Total Debit = Total Credit hona chahiye, warna save nahi hogi</span>';}
+}
+function inlineSave(){
+  inlineCollect();
+  const lines=inlineDraft.lines.filter(l=>+l.debit>0||+l.credit>0)
+    .map(l=>({account:l.account,debit:+l.debit||0,credit:+l.credit||0}));
+  const errs=validateEntry(S,inlineDraft.type,inlineDraft.date,lines);
+  if(errs.length){alert(errs.join("\n"));return;}
+  const e=S.entries.find(x=>x.id===inlineEditId);
+  Object.assign(e,{date:inlineDraft.date,type:inlineDraft.type,party:inlineDraft.party,narration:inlineDraft.narration,lines});
+  inlineEditId=null;inlineDraft=null;save();render();
+}
+function inlineCancel(){inlineEditId=null;inlineDraft=null;render();}
+function inlineEditorHTML(){
+  if(!inlineEditId||!inlineDraft)return "";
+  const e=S.entries.find(x=>x.id===inlineEditId);if(!e)return "";
+  return `<div class="panel book inline-editor"><h2>Table Row Edit Karen — ${e.voucher}</h2>
+   <div class="grid">
+    <label>Date<input type="date" id="ieDate" value="${inlineDraft.date}"></label>
+    <label>Journal<select id="ieType">${ALL_JOURNALS.map(j=>`<option${j===inlineDraft.type?" selected":""}>${j}</option>`).join("")}</select></label>
+    <label>Party<input id="ieParty" value="${esc(inlineDraft.party)}"></label>
+    <label>Narration<input id="ieNarr" value="${esc(inlineDraft.narration)}"></label>
+   </div>
+   ${bookTable(["Particulars (Account)","L/F","~Debit (Rs.)","~Credit (Rs.)"],
+     inlineDraft.lines.map((l,i)=>`<tr><td><select id="ieA${i}">${accOptions(l.account)}</select></td>
+      <td class="ctr">${lfOf(l.account)}</td>
+      <td><input type="number" id="ieD${i}" min="0" step="any" value="${l.debit}" oninput="inlineTotals()"></td>
+      <td><input type="number" id="ieC${i}" min="0" step="any" value="${l.credit}" oninput="inlineTotals()"></td></tr>`).join("")+
+     `<tr class="total"><td colspan="2">Total</td><td class="num" id="ieTd"></td><td class="num" id="ieTc"></td></tr>`)}
+   <p id="ieMsg" class="muted"></p>
+   <button class="btn alt" onclick="inlineAddLine()">+ Add Row</button>
+   <button class="btn" onclick="inlineSave()">Save Balanced Entry</button>
+   <button class="btn alt" onclick="inlineCancel()">Cancel</button></div>`;
+}
+const _renderBase=render;
+render=function(){_renderBase();if(inlineEditId){$("#app").insertAdjacentHTML("afterbegin",inlineEditorHTML());inlineTotals();}};
+
+/* --- Cash Book: exact triple-column both-sides format --- */
+function cashRows(){
+  const L=[],R=[];
+  S.entries.forEach(e=>{
+    const cD=lineAmt(e,"Cash","debit"),bD=lineAmt(e,"Bank","debit"),da=lineAmt(e,"Discount Allowed","debit");
+    const cC=lineAmt(e,"Cash","credit"),bC=lineAmt(e,"Bank","credit"),dr=lineAmt(e,"Discount Received","credit");
+    const part=otherNames(e,["Cash","Bank","Discount Allowed","Discount Received"])||"Contra";
+    const partId=e.lines.find(l=>!["Cash","Bank","Discount Allowed","Discount Received"].includes(acc(l.account)?.name))?.account;
+    if(cD||bD||da)L.push({e,date:e.date,part,lf:lfOf(partId),vn:e.voucher,cash:cD,bank:bD,disc:da});
+    if(cC||bC||dr)R.push({e,date:e.date,part,lf:lfOf(partId),vn:e.voucher,cash:cC,bank:bC,disc:dr});
+  });
+  return{L,R};
+}
+function cashBookTable(withAdd){
+  const{L,R}=cashRows();
+  const sum=(arr,k)=>arr.reduce((s,r)=>s+r[k],0);
+  let lc=sum(L,"cash"),lb=sum(L,"bank"),ld=sum(L,"disc"),rc=sum(R,"cash"),rb=sum(R,"bank"),rd=sum(R,"disc");
+  const balCash=lc-rc,balBank=lb-rb;
+  const Lx=[...L],Rx=[...R];
+  if(balCash<0)Lx.push({date:"",part:"Balance c/d",lf:"",vn:"",cash:-balCash,bank:0,disc:0});
+  if(balBank<0)Lx.push({date:"",part:"Balance c/d (Bank)",lf:"",vn:"",cash:0,bank:-balBank,disc:0});
+  if(balCash>0)Rx.push({date:"",part:"Balance c/d",lf:"",vn:"",cash:balCash,bank:0,disc:0});
+  if(balBank>0)Rx.push({date:"",part:"Balance c/d (Bank)",lf:"",vn:"",cash:0,bank:balBank,disc:0});
+  const n=Math.max(Lx.length,Rx.length,1);let rows="";
+  const side=r=>r?`<td>${r.date}</td><td>${esc(r.part)}${r.e?` <button class="mini" onclick="editEntry('${r.e.id}')">Edit</button>`:""}</td><td class="ctr">${r.lf}</td><td class="ctr">${r.vn}</td><td class="num">${fmtN(r.cash)}</td><td class="num">${fmtN(r.bank)}</td><td class="num">${fmtN(r.disc)}</td>`
+    :`<td></td><td></td><td></td><td></td><td></td><td></td><td></td>`;
+  for(let i=0;i<n;i++)rows+=`<tr>${side(Lx[i])}${side(Rx[i])}</tr>`;
+  const tcL=lc+Math.max(0,-balCash),tbL=lb+Math.max(0,-balBank),tcR=rc+Math.max(0,balCash),tbR=rb+Math.max(0,balBank);
+  rows+=`<tr class="total"><td colspan="4"></td><td class="num">${fmtN(tcL)}</td><td class="num">${fmtN(tbL)}</td><td class="num">${fmtN(ld)}</td><td colspan="4"></td><td class="num">${fmtN(tcR)}</td><td class="num">${fmtN(tbR)}</td><td class="num">${fmtN(rd)}</td></tr>`;
+  if(withAdd)rows+=`<tr class="addrow"><td><input type="date" id="cbDate" value="${today()}"></td>
+    <td><select id="cbSide"><option value="receipt">Receipt (Dr side)</option><option value="payment">Payment (Cr side)</option></select>
+    <select id="cbPart">${S.accounts.filter(a=>!["Cash","Bank","Discount Allowed","Discount Received"].includes(a.name)).map(a=>`<option value="${a.id}">${esc(a.name)}</option>`).join("")}</select>
+    <input id="cbNarr" placeholder="Narration"></td>
+    <td class="ctr">auto</td><td class="ctr">auto</td>
+    <td><input type="number" id="cbCash" min="0" step="any" placeholder="Cash"></td>
+    <td><input type="number" id="cbBank" min="0" step="any" placeholder="Bank"></td>
+    <td><input type="number" id="cbDisc" min="0" step="any" placeholder="Discount"></td>
+    <td colspan="7"><button class="btn" onclick="cbAdd()">+ Add Row in Table (Balanced Save)</button>
+    <span class="muted">Receipt: Cash/Bank/Discount Allowed Dr, Particulars Cr. Payment: Particulars Dr, Cash/Bank/Discount Received Cr.</span></td></tr>`;
+  return `<h2 class="book-title">Cash Book/Journal</h2>`+bookTable(
+    ["Date","Particulars","L/F","V/N","~Cash (Rs.)","~Bank (Rs.)","~Discount Allowed","Date","Particulars","L/F","V/N","~Cash (Rs.)","~Bank (Rs.)","~Discount Received"],rows);
+}
+function cbAdd(){
+  const side=$("#cbSide").value,part=$("#cbPart").value;
+  const cash=+($("#cbCash").value||0),bank=+($("#cbBank").value||0),disc=+($("#cbDisc").value||0);
+  if(cash+bank+disc<=0){alert("Cash, Bank ya Discount mein amount dalen.");return;}
+  const id=n=>accByName(n).id;let lines;
+  if(side==="receipt")lines=[{account:id("Cash"),debit:cash,credit:0},{account:id("Bank"),debit:bank,credit:0},
+    {account:id("Discount Allowed"),debit:disc,credit:0},{account:part,debit:0,credit:cash+bank+disc}];
+  else lines=[{account:part,debit:cash+bank+disc,credit:0},{account:id("Cash"),debit:0,credit:cash},
+    {account:id("Bank"),debit:0,credit:bank},{account:id("Discount Received"),debit:0,credit:disc}];
+  lines=lines.filter(l=>l.debit>0||l.credit>0);
+  if(addEntry($("#cbDate").value,"Cash Journal",$("#cbNarr").value||(side==="receipt"?"Cash received":"Cash paid"),lines))render();
+}
+
+/* --- Petty Cash Book --- */
+function pettyTable(withAdd){
+  let tt=0,ts=0,tc=0,to=0,tr=0;const rows=[];
+  S.entries.forEach(e=>{
+    const recv=lineAmt(e,"Petty Cash","debit");
+    const total=lineAmt(e,"Petty Cash","credit");
+    if(!recv&&!total)return;
+    if(recv&&e.type!=="Petty Cash Journal"){tr+=recv;
+      rows.push(`<tr><td class="num">${fmtN(recv)}</td><td>${e.date}</td><td>Cash received (float) <button class="mini" onclick="editEntry('${e.id}')">Edit</button></td><td class="ctr">${e.voucher}</td><td></td><td></td><td></td><td></td></tr>`);return;}
+    if(!total)return;
+    const st=lineAmt(e,"Stationery Expense","debit"),cv=lineAmt(e,"Conveyance Expense","debit");
+    const other=Math.max(0,total-st-cv);tt+=total;ts+=st;tc+=cv;to+=other;
+    rows.push(`<tr><td></td><td>${e.date}</td><td>${esc(otherNames(e,["Petty Cash","Cash"]))}${e.narration?` — ${esc(e.narration)}`:""} <button class="mini" onclick="editEntry('${e.id}')">Edit</button></td><td class="ctr">${e.voucher}</td><td class="num">${fmtN(total)}</td><td class="num">${fmtN(st)}</td><td class="num">${fmtN(cv)}</td><td class="num">${fmtN(other)}</td></tr>`);
+  });
+  return `<h2 class="book-title">Petty Cash Book</h2>`+bookTable(["~Receipt","Date","Particulars","V/N","~Total","~Stationery","~Conveyance","~Other"],
+    (rows.join("")||`<tr><td colspan="8" class="ctr muted">Abhi koi petty cash entry nahi — neeche table mein row add karen.</td></tr>`)+
+    `<tr class="total"><td class="num">${fmtN(tr)}</td><td colspan="3"></td><td class="num">${fmtN(tt)}</td><td class="num">${fmtN(ts)}</td><td class="num">${fmtN(tc)}</td><td class="num">${fmtN(to)}</td></tr>`+
+    (withAdd?`<tr class="addrow"><td><input type="number" id="pcReceipt" min="0" step="any" placeholder="Receipt"></td>
+      <td><input type="date" id="pcDate" value="${today()}"></td>
+      <td><input id="pcPart" placeholder="Particulars"></td><td class="ctr">auto</td><td class="muted">auto</td>
+      <td><input type="number" id="pcStat" min="0" step="any" placeholder="Stationery"></td>
+      <td><input type="number" id="pcConv" min="0" step="any" placeholder="Conveyance"></td>
+      <td><input type="number" id="pcOther" min="0" step="any" placeholder="Other"></td></tr>
+      <tr class="addrow"><td colspan="8"><button class="btn" onclick="pcAdd()">+ Add Row in Table (Balanced Save)</button>
+      <span class="muted">Receipt dalen to Petty Cash Dr / Cash Cr; kharcha dalen to Stationery/Conveyance/Other Dr / Petty Cash Cr.</span></td></tr>`:""));
+}
+function pcAdd(){
+  const receipt=+($("#pcReceipt").value||0),st=+($("#pcStat").value||0),cv=+($("#pcConv").value||0),ot=+($("#pcOther").value||0);
+  const id=n=>accByName(n).id,date=$("#pcDate").value,part=$("#pcPart").value;
+  if(receipt>0&&st+cv+ot===0){
+    if(addEntry(date,"Cash Journal",part||"Petty cash float received",[{account:id("Petty Cash"),debit:receipt,credit:0},{account:id("Cash"),debit:0,credit:receipt}]))render();
+    return;
+  }
+  if(st+cv+ot<=0){alert("Stationery, Conveyance, Other ya Receipt mein amount dalen.");return;}
+  const lines=[{account:id("Stationery Expense"),debit:st,credit:0},{account:id("Conveyance Expense"),debit:cv,credit:0},
+    {account:id("Miscellaneous Expense"),debit:ot,credit:0},{account:id("Petty Cash"),debit:0,credit:st+cv+ot}].filter(l=>l.debit>0||l.credit>0);
+  if(addEntry(date,"Petty Cash Journal",part||"Petty cash expenses",lines))render();
+}
+function CashBook(){
+  $("#app").innerHTML=`<div class="panel book">${cashBookTable(true)}
+   <p class="muted">Left side = Receipts, Right side = Payments. Balance c/d se Cash aur Bank columns dono taraf barabar ho jate hain, bilkul textbook ki tarah.</p></div>
+   <div class="panel book">${pettyTable(true)}<p class="muted">Petty Cash balance: <b>${fmt(nameBal("Petty Cash"))}</b></p></div>`;
+}
+
+/* --- Journals textbook tables + in-table add row --- */
+function journalAddRow(type){
+  if(["Purchase Journal","Sales Journal","Purchase Return Journal","Sales Return Journal"].includes(type))
+    return `<tr class="addrow"><td><input type="date" id="jaDate" value="${today()}"></td><td class="ctr">auto</td>
+     <td><input id="jaParty" placeholder="Party name"></td><td class="ctr">auto</td>
+     <td><input type="number" id="jaAmt" min="0" step="any" placeholder="Amount"></td>
+     <td><button class="btn" onclick="jaAdd('${type}')">+ Add Row</button></td></tr>`;
+  return `<tr class="addrow"><td><input type="date" id="jaDate" value="${today()}"></td>
+   <td><select id="jaDr">${accOptions(S.accounts[0].id)}</select> Dr<br><select id="jaCr">${accOptions(accByName("Capital")?.id)}</select> Cr
+   <input id="jaNarr" placeholder="Narration"></td><td class="ctr">auto</td>
+   <td><input type="number" id="jaAmt" min="0" step="any" placeholder="Amount"></td><td></td>
+   <td><button class="btn" onclick="jaAdd('${type}')">+ Add Row</button></td></tr>`;
+}
+function jaAdd(type){
+  const date=$("#jaDate").value,amt=+($("#jaAmt").value||0),id=n=>accByName(n).id;
+  if(amt<=0){alert("Amount dalen.");return;}
+  const conf={"Purchase Journal":[{account:id("Purchases"),debit:amt,credit:0},{account:id("Accounts Payable"),debit:0,credit:amt}],
+    "Sales Journal":[{account:id("Accounts Receivable"),debit:amt,credit:0},{account:id("Sales"),debit:0,credit:amt}],
+    "Purchase Return Journal":[{account:id("Accounts Payable"),debit:amt,credit:0},{account:id("Purchase Returns"),debit:0,credit:amt}],
+    "Sales Return Journal":[{account:id("Sales Returns"),debit:amt,credit:0},{account:id("Accounts Receivable"),debit:0,credit:amt}]};
+  if(conf[type]){if(addEntry(date,type,type.replace(" Journal",""),conf[type],$("#jaParty").value))render();return;}
+  const dr=$("#jaDr").value,cr=$("#jaCr").value;
+  if(dr===cr){alert("Debit aur Credit account alag alag select karen.");return;}
+  if(addEntry(date,type,$("#jaNarr").value,[{account:dr,debit:amt,credit:0},{account:cr,debit:0,credit:amt}]))render();
+}
+function journalTable(type){
+  if(type==="Cash Journal")return cashBookTable(true);
+  if(type==="Petty Cash Journal")return pettyTable(true);
+  const list=entriesOf(type);
+  if(["Purchase Journal","Sales Journal","Purchase Return Journal","Sales Return Journal"].includes(type)){
+    const conf={"Purchase Journal":["Purchases","debit","Supplier","Invoice No."],
+      "Sales Journal":["Sales","credit","Customer","Invoice No."],
+      "Purchase Return Journal":["Purchase Returns","credit","Supplier","Debit Note No."],
+      "Sales Return Journal":["Sales Returns","debit","Customer","Credit Note No."]}[type];
+    let total=0;
+    const rows=list.map(e=>{const amt=lineAmt(e,conf[0],conf[1]);total+=amt;
+      const lfId=e.lines.find(l=>acc(l.account)?.name!==conf[0])?.account;
+      return `<tr><td>${e.date}</td><td class="ctr">${e.voucher}</td><td>${esc(e.party||otherNames(e,[conf[0]]))} <button class="mini" onclick="editEntry('${e.id}')">Edit</button></td>
+       <td class="ctr">${lfOf(lfId)}</td><td class="num">${fmtN(amt)}</td><td><button class="mini danger" onclick="delEntry('${e.id}')">Delete</button></td></tr>`;}).join("");
+    return `<h2 class="book-title">${type}</h2>`+bookTable(["Date",conf[3],conf[2],"L/F","~Amount (Rs.)",""],
+      rows+`<tr class="total"><td colspan="4"></td><td class="num">${fmtN(total)}</td><td></td></tr>`+journalAddRow(type));
+  }
+  return `<h2 class="book-title">${type}</h2>`+generalTable(list,type);
+}
+function generalTable(list,addType){
+  let td=0,tc=0;
+  const rows=list.map(e=>e.lines.map((l,i)=>{td+=+l.debit||0;tc+=+l.credit||0;
+    return `<tr>${i===0?`<td rowspan="${e.lines.length}">${e.date}</td>`:""}
+    <td>${l.credit?"&nbsp;&nbsp;&nbsp;&nbsp;To ":""}${esc(acc(l.account)?.name||"?")}${i===e.lines.length-1&&e.narration?`<br><span class="muted">(${esc(e.narration)}${e.party?" — "+esc(e.party):""})</span>`:""}</td>
+    <td class="ctr">${lfOf(l.account)}</td><td class="num">${fmtN(l.debit)}</td><td class="num">${fmtN(l.credit)}</td>
+    ${i===0?`<td rowspan="${e.lines.length}"><span class="muted">${e.voucher}</span><br><button class="mini" onclick="editEntry('${e.id}')">Edit</button><button class="mini danger" onclick="delEntry('${e.id}')">Delete</button></td>`:""}</tr>`;}).join("")).join("");
+  return bookTable(["Date","Particulars","L/F","~Debit (Rs.)","~Credit (Rs.)","V/N"],
+    (rows||`<tr><td colspan="6" class="ctr muted">Abhi koi entry nahi — neeche table mein row add karen.</td></tr>`)+
+    `<tr class="total"><td colspan="3"></td><td class="num">${fmtN(td)}</td><td class="num">${fmtN(tc)}</td><td></td></tr>`+
+    (addType?journalAddRow(addType):""));
+}
+
+/* --- Ledgers two-sided T-account --- */
+function Ledgers(){
+  const accounts=S.accounts.filter(a=>(a.ledger||"general")===ledgerTab);
+  if(!accounts.some(a=>a.id===ledgerAccount))ledgerAccount=accounts[0]?.id||"";
+  const b=balances();
+  const summary=accounts.map(a=>`<tr><td>${esc(a.name)}</td><td class="ctr">${lfOf(a.id)}</td><td>${a.type}</td>
+    <td class="num">${fmtN(b[a.id].dr)}</td><td class="num">${fmtN(b[a.id].cr)}</td>
+    <td class="num">${fmtN(Math.abs(b[a.id].dr-b[a.id].cr))} ${b[a.id].dr>=b[a.id].cr?"Dr":"Cr"}</td>
+    <td><button class="mini" onclick="ledgerAccount='${a.id}';Ledgers()">Open</button></td></tr>`).join("");
+  let detail="";const a=acc(ledgerAccount);
+  if(a){
+    const L=[],R=[];let tl=0,tr=0;
+    if(a.opening){const drSide=DEBIT_NORMAL.includes(a.type)||a.name==="Drawings";
+      (drSide?L:R).push({date:"",part:"Balance b/d",jf:"",amt:a.opening});if(drSide)tl+=a.opening;else tr+=a.opening;}
+    S.entries.forEach(e=>e.lines.filter(l=>l.account===a.id).forEach(l=>{
+      const opp=e.lines.filter(x=>x.account!==a.id).map(x=>acc(x.account)?.name).join(", ");
+      if(l.debit){L.push({e,date:e.date,part:"To "+opp,jf:e.voucher,amt:l.debit});tl+=l.debit;}
+      if(l.credit){R.push({e,date:e.date,part:"By "+opp,jf:e.voucher,amt:l.credit});tr+=l.credit;}
+    }));
+    const bal=tl-tr,Lx=[...L],Rx=[...R];
+    if(bal>0)Rx.push({date:"",part:"Balance c/d",jf:"",amt:bal});
+    if(bal<0)Lx.push({date:"",part:"Balance c/d",jf:"",amt:-bal});
+    const n=Math.max(Lx.length,Rx.length,1);let rows="";
+    const side=r=>r?`<td>${r.date}</td><td>${esc(r.part)}${r.e?` <button class="mini" onclick="editEntry('${r.e.id}')">Edit</button>`:""}</td><td class="ctr">${r.jf}</td><td class="num">${fmtN(r.amt)}</td>`
+      :`<td></td><td></td><td></td><td></td>`;
+    for(let i=0;i<n;i++)rows+=`<tr>${side(Lx[i])}${side(Rx[i])}</tr>`;
+    const tot=Math.max(tl,tr);
+    rows+=`<tr class="total"><td colspan="3"></td><td class="num">${fmtN(tot)}</td><td colspan="3"></td><td class="num">${fmtN(tot)}</td></tr>`;
+    rows+=`<tr class="addrow"><td><input type="date" id="lgDate" value="${today()}"></td>
+      <td colspan="2"><select id="lgOpp">${S.accounts.filter(x=>x.id!==a.id).map(x=>`<option value="${x.id}">${esc(x.name)}</option>`).join("")}</select>
+      <input id="lgNarr" placeholder="Narration"></td>
+      <td><input type="number" id="lgDr" min="0" step="any" placeholder="Debit"></td>
+      <td colspan="3" class="muted">ya Credit →</td>
+      <td><input type="number" id="lgCr" min="0" step="any" placeholder="Credit"></td></tr>
+      <tr class="addrow"><td colspan="8"><button class="btn" onclick="lgAdd('${a.id}')">+ Add Row in Ledger (Balanced Save)</button>
+      <span class="muted">Debit dalen to ye account Dr, opposite Cr; Credit dalen to ulta.</span></td></tr>`;
+    detail=`<div class="panel book"><h2 class="book-title">${esc(a.name)} Account</h2>
+     <div class="drcr"><span>Dr.</span><span>Cr.</span></div>
+     ${bookTable(["Date","Particulars","J/F","~Amount (Rs.)","Date","Particulars","J/F","~Amount (Rs.)"],rows)}</div>`;
+  }
+  $("#app").innerHTML=`<div class="panel book"><h2>Ledgers</h2>
+   <div class="subnav">${Object.keys(LEDGERS).map(k=>`<button class="${k===ledgerTab?"active":""}" onclick="ledgerTab='${k}';ledgerAccount='';Ledgers()">${LEDGERS[k]}</button>`).join("")}</div>
+   ${accounts.length?bookTable(["Account","L/F","Type","~Total Debit","~Total Credit","~Balance",""],summary):'<p class="muted">Is ledger mein koi account nahi.</p>'}
+  </div>${detail}`;
+}
+function lgAdd(accId){
+  const dr=+($("#lgDr").value||0),cr=+($("#lgCr").value||0),opp=$("#lgOpp").value;
+  if((dr>0)===(cr>0)){alert("Debit ya Credit, sirf ek mein amount dalen.");return;}
+  const amt=dr||cr;
+  const lines=dr>0?[{account:accId,debit:amt,credit:0},{account:opp,debit:0,credit:amt}]
+                   :[{account:opp,debit:amt,credit:0},{account:accId,debit:0,credit:amt}];
+  const names=lines.map(l=>acc(l.account)?.name);
+  let type="Residual Entries";
+  if(names.includes("Cash")||names.includes("Bank"))type="Cash Journal";
+  else if(names.includes("Sales")&&lines.find(l=>acc(l.account)?.name==="Sales")?.credit)type="Sales Journal";
+  else if(names.includes("Purchases")&&lines.find(l=>acc(l.account)?.name==="Purchases")?.debit)type="Purchase Journal";
+  else if(names.includes("Petty Cash")&&lines.find(l=>acc(l.account)?.name==="Petty Cash")?.credit)type="Petty Cash Journal";
+  if(addEntry($("#lgDate").value,type,$("#lgNarr").value||"Ledger entry",lines))render();
+}
+
+/* --- Trial Balance textbook, opening cells editable --- */
+function TrialBalance(){
+  const b=balances(),t=trialTotals(S);
+  const rows=S.accounts.map(a=>{const diff=b[a.id].dr-b[a.id].cr;
+    if(Math.abs(diff)<0.005&&!a.opening)return "";
+    return `<tr><td>${esc(a.name)}</td><td class="ctr">${lfOf(a.id)}</td>
+     <td class="num">${diff>0?fmtN(diff):""}</td><td class="num">${diff<0?fmtN(-diff):""}</td>
+     <td><input type="number" id="tbOpen-${a.id}" min="0" step="any" value="${a.opening||0}" style="width:110px">
+     <button class="mini" onclick="tbSaveOpening('${a.id}')">Save</button></td></tr>`;}).join("");
+  $("#app").innerHTML=`<div class="panel book"><h2 class="book-title">Trial Balance</h2>
+   ${bookTable(["Particulars","L/F","~Debit (Rs.)","~Credit (Rs.)","Opening Balance (editable)"],
+     rows+`<tr class="total"><td colspan="2"></td><td class="num">${fmtN(t.dr)}</td><td class="num">${fmtN(t.cr)}</td><td></td></tr>`)}
+   <p class="${t.balanced?"balanced":"unbalanced"}">${t.balanced?"✓ Trial Balance balanced hai — Debit = Credit":"✗ Balanced nahi — opening balances ka total Debit = Credit karen"}</p>
+   <button class="btn" onclick="downloadCSV()">CSV Download</button>
+   <button class="btn alt" onclick="window.print()">Print / PDF</button></div>`;
+}
+function tbSaveOpening(id){
+  const v=+($("#tbOpen-"+id).value||0);
+  if(v<0){alert("Opening balance negative nahi ho sakta.");return;}
+  acc(id).opening=v;save();TrialBalance();
+}
+
 if(typeof document!=="undefined"&&document.querySelector("#app"))render();

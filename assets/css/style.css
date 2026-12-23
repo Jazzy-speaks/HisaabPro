@@ -11,7 +11,7 @@ body{margin:0;font-family:"Segoe UI",system-ui,Arial,sans-serif;background:var(-
 .nav{display:flex;gap:6px;flex-wrap:wrap;padding:10px 22px;background:#fff;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
 .nav button{border:1px solid var(--line);background:#fff;padding:8px 14px;border-radius:20px;cursor:pointer;font-weight:600;color:var(--navy)}
 .nav button.active{background:var(--navy);color:#fff;border-color:var(--navy)}
-.wrap{max-width:1180px;margin:20px auto;padding:0 16px 30px}
+.wrap{max-width:1420px;margin:20px auto;padding:0 16px 30px}
 .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:12px;margin-bottom:16px}
 .card{background:#fff;border:1px solid var(--line);border-top:4px solid var(--green);border-radius:12px;padding:14px}
 .card h3{margin:0 0 6px;font-size:13px;color:var(--muted);text-transform:uppercase;letter-spacing:.4px}
@@ -47,3 +47,19 @@ input,select,textarea{width:100%;padding:8px;border:1px solid var(--line);border
 .footer{text-align:center;color:var(--muted);font-size:13px;padding:18px}
 @media(max-width:640px){.brand h1{font-size:24px}.logo{width:46px;height:46px}.nav{padding:8px 10px}}
 @media print{.nav,.top-actions,.btn,.quick,.subnav{display:none!important}body{background:#fff}.panel{border:0}}
+
+/* Textbook ruled books */
+.book{font-family:Georgia,"Times New Roman",serif}
+.book-title{text-align:center;font-size:22px;color:#111;margin:4px 0 12px}
+.book-table{border:2px solid #222;background:#fff}
+.book-table th,.book-table td{border:1px solid #444;padding:6px 8px;color:#111}
+.book-table th{background:#fff;text-align:center;border-bottom:3px double #222;font-size:13px}
+.book-table tr.total td{font-weight:700;background:#fff;border-top:2px solid #222;border-bottom:4px double #222}
+.book-table .ctr{text-align:center}
+.book-table input,.book-table select{padding:5px;font-size:13px;margin:2px 0}
+.book-table tr.addrow td{background:#f4fbf7}
+.mini{border:1px solid #999;background:#fff;border-radius:4px;padding:1px 7px;font-size:11px;cursor:pointer;font-family:inherit}
+.mini.danger{color:var(--red);border-color:var(--red)}
+.drcr{display:flex;justify-content:space-between;font-weight:700;padding:0 6px}
+.inline-editor{border:2px solid var(--green)}
+@media print{.mini,.addrow{display:none!important}}

@@ -100,3 +100,8 @@ So the Trial Balance and Balance Sheet stay balanced — no account failure.
 3. Ledgers, Cash Book, Trial Balance and Reports update automatically.
 
 Built by Muhammad Talha Tariq.
+
+
+## Textbook Tables
+
+Cash Book/Journal is a triple-column both-sides ruled table (Date | Particulars | L/F | V/N | Cash | Bank | Discount Allowed / Discount Received) with Balance c/d, exactly like the class textbook format. Petty Cash Book: Receipt | Date | Particulars | V/N | Total | Stationery | Conveyance | Other. All journals, ledgers (two-sided Dr/Cr T-accounts) and trial balance use proper ruled tables. Rows can be added directly inside each table and existing rows edited cell-by-cell; only balanced entries save.
